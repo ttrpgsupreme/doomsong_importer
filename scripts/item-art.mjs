@@ -1,3 +1,5 @@
+import { createPDFArtworkStore } from "./pdf-artwork.mjs";
+
 // Crop rectangles in a 149 × 210 reference view of this edition of the core PDF.
 // Where the book has no individual illustration, use its category or patron art.
 export const ART_CROPS = {
@@ -50,58 +52,7 @@ export function artworkKey(item) {
   }[item.name] ?? "ability";
 }
 
-async function renderIcon(pdf, key) {
-  const [number, left, top, right, bottom] = ART_CROPS[key];
-  const page = await pdf.getPage(number);
-  const unscaled = page.getViewport({ scale: 1 });
-  const scale = 224 / Math.max((right - left) * unscaled.width / 149, (bottom - top) * unscaled.height / 210);
-  const viewport = page.getViewport({ scale });
-  const width = (right - left) * viewport.width / 149;
-  const height = (bottom - top) * viewport.height / 210;
-  const crop = document.createElement("canvas");
-  const icon = document.createElement("canvas");
-  try {
-    crop.width = Math.ceil(width);
-    crop.height = Math.ceil(height);
-    await page.render({
-      canvas: crop,
-      canvasContext: crop.getContext("2d"),
-      viewport,
-      transform: [1, 0, 0, 1, -left * viewport.width / 149, -top * viewport.height / 210]
-    }).promise;
-    icon.width = icon.height = 256;
-    const context = icon.getContext("2d");
-    context.fillStyle = "white";
-    context.fillRect(0, 0, 256, 256);
-    context.drawImage(crop, (256 - crop.width) / 2, (256 - crop.height) / 2);
-    return await new Promise((resolve, reject) => icon.toBlob(
-      blob => blob ? resolve(blob) : reject(new Error("Could not encode the PDF artwork.")), "image/png"
-    ));
-  } finally {
-    crop.width = crop.height = icon.width = icon.height = 0;
-    page.cleanup();
-  }
-}
-
 export function createArtworkStore(pdf, directory) {
-  const picker = foundry.applications.apps.FilePicker;
-  let inventory;
-  return async item => {
-    const key = artworkKey(item);
-    if (!key) return undefined;
-    if (!inventory) {
-      try { await picker.createDirectory("data", directory); }
-      catch { /* The directory may already exist on a repeat import. */ }
-      const result = await picker.browse("data", directory);
-      inventory = new Map(result.files.map(path => [decodeURIComponent(path.split("/").pop()), path]));
-    }
-    const name = `${key.toLowerCase()}.png`;
-    if (inventory.has(name)) return inventory.get(name);
-    const blob = await renderIcon(pdf, key);
-    const file = new File([blob], name, { type: "image/png" });
-    const response = await picker.upload("data", directory, file, {}, { notify: false });
-    if (!response?.path) throw new Error(`Foundry could not save the ${key} artwork.`);
-    inventory.set(name, response.path);
-    return response.path;
-  };
+  const artwork = createPDFArtworkStore(pdf, directory, ART_CROPS, { width: 149, height: 210, size: 256 });
+  return item => artwork(artworkKey(item));
 }

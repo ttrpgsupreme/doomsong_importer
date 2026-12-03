@@ -1,4 +1,5 @@
 import { BESTIARY, readBestiary } from "./bestiary.mjs";
+import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
@@ -12,6 +13,12 @@ const MODULE = "doomsong_importer";
 const SOURCE = "coreBook";
 const source = () => game.settings.get(MODULE, SOURCE);
 const storage = () => `worlds/${game.world.id}/${MODULE}`;
+const CORE_PACKS = {
+  journals: { label: "Doomsong Core Rulebook", type: "JournalEntry" },
+  bestiary: { label: BESTIARY, type: "Actor" },
+  ...Object.fromEntries(Object.entries(ITEM_PACKS).map(([key, label]) => [key, { label, type: "Item" }]))
+};
+let organizingCorePacks;
 
 async function uploadBook(file) {
   const contents = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, readContents);
@@ -41,18 +48,38 @@ function readerLink(path, page, label) {
   return `<a class="doomsong-reader-link" href="${escapeHTML(viewerURL(path, page))}" target="_blank" rel="noopener">${escapeHTML(label)}</a>`;
 }
 
-async function getPack(name, label, type) {
+async function coreFolder() {
+  const existing = game.folders.find(folder => folder.type === "Compendium" && !folder.folder &&
+    folder.name.toLowerCase() === "doomsong core");
+  return existing ?? foundry.documents.Folder.create({ name: "Doomsong Core", type: "Compendium" });
+}
+
+async function organizeExistingCorePacks() {
+  const packs = Object.entries(CORE_PACKS).flatMap(([key, { type }]) => {
+    const pack = game.packs.get(`world.doomsong-core-${key}`);
+    return pack?.documentName === type ? [pack] : [];
+  });
+  if (!packs.length) return;
+  const folder = await coreFolder();
+  for (const pack of packs) await pack.setFolder(folder);
+}
+
+async function getPack(key) {
+  await organizingCorePacks;
+  const name = `doomsong-core-${key}`;
+  const { label, type } = CORE_PACKS[key];
   const pack = game.packs.get(`world.${name}`) ??
     await foundry.documents.collections.CompendiumCollection.createCompendium({
       name, label, type, ownership: { PLAYER: "NONE" }
     });
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
+  await pack.setFolder(await coreFolder());
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
   return pack;
 }
 
 async function createJournals(book, selected, pdf, status) {
-  const pack = await getPack("doomsong-core-journals", "Doomsong Core Rulebook", "JournalEntry");
+  const pack = await getPack("journals");
   const entries = await pack.getIndex({ fields: [`flags.${MODULE}.chapter`] });
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.chapter, entry._id]));
   let added = 0;
@@ -102,17 +129,24 @@ async function createJournals(book, selected, pdf, status) {
   return { added, textPages };
 }
 
-async function createMonsters(book, creatures) {
-  const pack = await getPack("doomsong-core-bestiary", BESTIARY, "Actor");
-  const entries = await pack.getIndex({ fields: [`flags.${MODULE}.creature`] });
-  const existing = new Set(entries.map(entry => entry.flags?.[MODULE]?.creature));
+async function createMonsters(book, creatures, artwork) {
+  const pack = await getPack("bestiary");
+  const entries = await pack.getIndex({ fields: ["img", `flags.${MODULE}.creature`] });
+  const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.creature, entry]));
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
   const byName = new Map(creatures.map(creature => [creature.name, creature]));
   const actors = [];
+  const imageUpdates = [];
   for (const creature of creatures) {
     const { name, page, folder, stats: [toughness, footing] } = creature;
     const id = `${page}:${name}`;
-    if (existing.has(id)) continue;
+    const entry = existing.get(id);
+    const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
+    const img = artwork && defaultImage ? await artwork(creature) : undefined;
+    if (entry) {
+      if (img) imageUpdates.push({ _id: entry._id, img });
+      continue;
+    }
     if (!folders.has(folder)) {
       const document = await foundry.documents.Folder.create({ name: folder, type: "Actor" }, { pack: pack.collection });
       folders.set(folder, document.id);
@@ -131,6 +165,7 @@ async function createMonsters(book, creatures) {
     const notes = creature.note ? `<p>${escapeHTML(creature.note)}</p>` : "";
     actors.push({
       name, type: "npc", folder: folders.get(folder),
+      ...(img ? { img } : {}),
       flags: { [MODULE]: { creature: id } },
       system: {
         toughness: { value: toughness, max: toughness },
@@ -147,11 +182,14 @@ async function createMonsters(book, creatures) {
       }))
     });
   }
-  return actors.length ? (await pack.documentClass.createDocuments(actors, { pack: pack.collection })).length : 0;
+  const operation = { pack: pack.collection };
+  if (imageUpdates.length) await pack.documentClass.updateDocuments(imageUpdates, operation);
+  const added = actors.length ? (await pack.documentClass.createDocuments(actors, operation)).length : 0;
+  return { added, illustrated: imageUpdates.length };
 }
 
 async function createItems(book, key, items, artwork) {
-  const pack = await getPack(`doomsong-core-${key}`, ITEM_PACKS[key], "Item");
+  const pack = await getPack(key);
   const entries = await pack.getIndex({ fields: ["img", `flags.${MODULE}.item`] });
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.item, entry]));
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
@@ -205,7 +243,7 @@ function importerOptions() {
     <legend>Compendiums</legend>
     <label><input type="checkbox" name="bestiary" checked> ${BESTIARY}</label>
     ${Object.entries(ITEM_PACKS).map(([key, label]) => `<label><input type="checkbox" name="itemPack" value="${key}" checked> ${label}</label>`).join("")}
-    <label><input type="checkbox" name="artwork" checked> Use artwork from the uploaded PDF</label>
+    <label><input type="checkbox" name="artwork" checked> Use PDF artwork for items and creatures</label>
     </fieldset>`;
   content.innerHTML = `${hasBook ? chapters + packs :
     '<label for="doomsong-import-file">Doomsong core rulebook PDF</label><input id="doomsong-import-file" type="file" accept=".pdf,application/pdf" name="pdf">'}
@@ -225,6 +263,7 @@ function importerOptions() {
           const selected = new Set(Array.from(app.element.querySelectorAll('[name="chapter"]:checked'), input => Number(input.value)));
           const itemPacks = Array.from(app.element.querySelectorAll('[name="itemPack"]:checked'), input => input.value);
           const bestiary = app.element.querySelector('[name="bestiary"]')?.checked;
+          const includeArtwork = app.element.querySelector('[name="artwork"]')?.checked;
           if (!hasBook && !file) {
             status.textContent = "Select the Doomsong core rulebook PDF.";
             return;
@@ -247,9 +286,13 @@ function importerOptions() {
                 }
                 if (bestiary) {
                   status.textContent = "Reading the bestiary…";
-                  counts.push(`${await createMonsters(book, await readBestiary(pdf))} creatures`);
+                  const creatures = await readBestiary(pdf);
+                  const artwork = includeArtwork ? createBestiaryArtworkStore(pdf, `${storage()}/bestiary-art`) : undefined;
+                  status.textContent = artwork ? "Importing the bestiary and portraits…" : "Importing the bestiary…";
+                  const { added, illustrated } = await createMonsters(book, creatures, artwork);
+                  counts.push(`${added} creatures${illustrated ? ` (${illustrated} existing creatures illustrated)` : ""}`);
                 }
-                const artwork = app.element.querySelector('[name="artwork"]')?.checked
+                const artwork = includeArtwork && itemPacks.length
                   ? createArtworkStore(pdf, `${storage()}/item-art`) : undefined;
                 for (const key of itemPacks) {
                   status.textContent = `Importing ${ITEM_PACKS[key]}…`;
@@ -305,6 +348,10 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", () => {
+  if (game.user.isGM && game.users.activeGM?.id === game.user.id) organizingCorePacks = organizeExistingCorePacks().catch(error => {
+    console.error(MODULE, error);
+    ui.notifications.warn(`Could not organize Doomsong Core compendiums. ${error.message}`);
+  });
   document.addEventListener("click", event => {
     const anchor = event.target.closest?.("a[href]");
     if (!anchor || event.defaultPrevented || event.button !== 0 ||
