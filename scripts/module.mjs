@@ -1,19 +1,29 @@
 import { readContents } from "./contents.mjs";
+import { createArtworkStore } from "./item-art.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
-import { openReader, pdfURL, viewerURL } from "./reader.mjs";
+import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
 
 const MODULE = "doomsong_importer";
 const SOURCE = "coreBook";
 const source = () => game.settings.get(MODULE, SOURCE);
+const storage = () => `worlds/${game.world.id}/${MODULE}`;
 const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[character]);
 
 async function withPDF(options, read) {
-  const route = foundry.utils.getRoute("scripts/pdfjs/build");
-  const pdfjs = await import(`${route}/pdf.mjs`);
-  pdfjs.GlobalWorkerOptions.workerSrc = `${route}/pdf.worker.mjs`;
-  const task = pdfjs.getDocument({ ...options, isEvalSupported: false });
+  const route = foundry.utils.getRoute("scripts/pdfjs");
+  const pdfjs = await import(`${route}/build/pdf.mjs`);
+  pdfjs.GlobalWorkerOptions.workerSrc = `${route}/build/pdf.worker.mjs`;
+  const task = pdfjs.getDocument({
+    ...options,
+    isEvalSupported: false,
+    cMapUrl: `${route}/web/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${route}/web/standard_fonts/`,
+    wasmUrl: `${route}/web/wasm/`,
+    iccUrl: `${route}/web/iccs/`
+  });
   try {
     return await read(await task.promise);
   } finally {
@@ -24,14 +34,14 @@ async function withPDF(options, read) {
 async function uploadBook(file) {
   const contents = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, readContents);
   const picker = foundry.applications.apps.FilePicker;
-  const storage = `worlds/${game.world.id}/${MODULE}`;
+  const directory = storage();
   try {
-    await picker.createDirectory("data", storage);
+    await picker.createDirectory("data", directory);
   } catch {
-    await picker.browse("data", storage);
+    await picker.browse("data", directory);
   }
   const pdf = new File([file], "doomsong-core.pdf", { type: "application/pdf" });
-  const uploaded = await picker.upload("data", storage, pdf, { overwrite: true }, { notify: false });
+  const uploaded = await picker.upload("data", directory, pdf, { overwrite: true }, { notify: false });
   if (!uploaded?.path) throw new Error("Foundry could not save the PDF. Check file upload permissions and storage.");
   const book = { path: uploaded.path, contents };
   await game.settings.set(MODULE, SOURCE, book);
@@ -85,15 +95,22 @@ async function createJournals(book, selected) {
   return (await pack.documentClass.createDocuments(journals, { pack: pack.collection })).length;
 }
 
-async function createItems(book, key, items) {
+async function createItems(book, key, items, artwork) {
   const pack = await getPack(`doomsong-core-${key}`, ITEM_PACKS[key], "Item");
-  const entries = await pack.getIndex({ fields: [`flags.${MODULE}.item`] });
-  const existing = new Set(entries.map(entry => entry.flags?.[MODULE]?.item));
+  const entries = await pack.getIndex({ fields: ["img", `flags.${MODULE}.item`] });
+  const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.item, entry]));
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
   const documents = [];
+  const imageUpdates = [];
   for (const item of items) {
     const id = `${item.page}:${item.type}:${item.name}`;
-    if (existing.has(id)) continue;
+    const entry = existing.get(id);
+    const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
+    const img = artwork && (!entry || defaultImage) ? await artwork(item) : undefined;
+    if (entry) {
+      if (img) imageUpdates.push({ _id: entry._id, img });
+      continue;
+    }
     if (item.folder && !folders.has(item.folder)) {
       const folder = await foundry.documents.Folder.create(
         { name: item.folder, type: "Item" }, { pack: pack.collection }
@@ -104,6 +121,7 @@ async function createItems(book, key, items) {
     documents.push({
       name: item.name,
       type: item.type,
+      ...(img ? { img } : {}),
       folder: folders.get(item.folder) ?? null,
       flags: { [MODULE]: { item: id } },
       system: {
@@ -112,14 +130,15 @@ async function createItems(book, key, items) {
       }
     });
   }
-  if (!documents.length) return 0;
-  return (await pack.documentClass.createDocuments(documents, { pack: pack.collection })).length;
+  const operation = { pack: pack.collection };
+  if (imageUpdates.length) await pack.documentClass.updateDocuments(imageUpdates, operation);
+  const added = documents.length ? (await pack.documentClass.createDocuments(documents, operation)).length : 0;
+  return { added, illustrated: imageUpdates.length };
 }
 
 let importing = false;
 
-async function showImporter() {
-  if (importing) return;
+function importerOptions() {
   const book = source();
   const hasBook = Boolean(book?.path);
   const content = document.createElement("div");
@@ -130,11 +149,12 @@ async function showImporter() {
   const packs = `<fieldset class="doomsong-chapters">
     <legend>Item compendiums</legend>
     ${Object.entries(ITEM_PACKS).map(([key, label]) => `<label><input type="checkbox" name="itemPack" value="${key}" checked> ${label}</label>`).join("")}
+    <label><input type="checkbox" name="artwork" checked> Use artwork from the uploaded PDF</label>
     </fieldset>`;
   content.innerHTML = `${hasBook ? chapters + packs :
     '<label for="doomsong-import-file">Doomsong core rulebook PDF</label><input id="doomsong-import-file" type="file" accept=".pdf,application/pdf" name="pdf">'}
     <p class="doomsong-import-status" role="status"></p>`;
-  const dialog = new foundry.applications.api.DialogV2({
+  return {
     window: { title: "Doomsong Importer" },
     position: { width: 460 },
     form: { closeOnSubmit: false },
@@ -169,10 +189,13 @@ async function showImporter() {
               }
               if (itemPacks.length) {
                 await withPDF({ url: pdfURL(book.path).href }, async pdf => {
+                  const artwork = app.element.querySelector('[name="artwork"]')?.checked
+                    ? createArtworkStore(pdf, `${storage()}/item-art`) : undefined;
                   for (const key of itemPacks) {
                     status.textContent = `Importing ${ITEM_PACKS[key]}…`;
                     const items = await readItems(pdf, key);
-                    counts.push(`${await createItems(book, key, items)} in ${ITEM_PACKS[key]}`);
+                    const { added, illustrated } = await createItems(book, key, items, artwork);
+                    counts.push(`${added} new in ${ITEM_PACKS[key]}${illustrated ? ` (${illustrated} existing items illustrated)` : ""}`);
                   }
                 });
               }
@@ -189,7 +212,7 @@ async function showImporter() {
           }
           if (hasBook) return;
           await app.close();
-          await showImporter().catch(error => ui.notifications.error(error.message));
+          await new ImporterDialog().render({ force: true }).catch(error => ui.notifications.error(error.message));
         }
       },
       ...(hasBook ? [{
@@ -200,40 +223,38 @@ async function showImporter() {
         }
       }] : [])
     ]
-  });
-  await dialog.render({ force: true });
+  };
+}
+
+class ImporterDialog extends foundry.applications.api.DialogV2 {
+  constructor(options = {}) {
+    super({ ...options, ...importerOptions() });
+  }
 }
 
 Hooks.once("init", () => {
   game.settings.register(MODULE, SOURCE, { scope: "world", config: false, type: Object, default: {} });
-});
-
-Hooks.on("renderJournalDirectory", (_app, element) => {
-  if (!game.user.isGM || game.system.id !== "doomsong" || element.querySelector(".doomsong-import-button")) return;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "doomsong-import-button";
-  button.textContent = "Doomsong Importer";
-  button.addEventListener("click", () => {
-    showImporter().catch(error => ui.notifications.error(error.message));
+  game.settings.registerMenu(MODULE, "importer", {
+    name: "Doomsong Importer",
+    label: "Open Importer",
+    hint: "Upload the core rulebook, open the reader, or import journals and items.",
+    icon: "fa-solid fa-book-open",
+    type: ImporterDialog,
+    restricted: true
   });
-  const header = element.querySelector(".directory-header");
-  if (header) header.append(button);
-  else element.prepend(button);
 });
 
 Hooks.once("ready", () => {
   document.addEventListener("click", event => {
-    const anchor = event.target.closest?.("a.doomsong-reader-link");
+    const anchor = event.target.closest?.("a[href]");
     if (!anchor || event.defaultPrevented || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const book = source();
     if (!book?.path) return;
-    const page = Number(new URLSearchParams(anchor.hash.slice(1)).get("page"));
-    if (!Number.isInteger(page) || page < 1 || page > 307) return;
-    const expected = new URL(viewerURL(book.path, page), document.baseURI);
-    if (anchor.href !== expected.href) return;
+    const page = readerPage(anchor, book.path);
+    if (!page) return;
     event.preventDefault();
+    event.stopPropagation();
     openReader(book.path, page).catch(error => ui.notifications.error(error.message));
-  });
+  }, true);
 });
