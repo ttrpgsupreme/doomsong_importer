@@ -1,0 +1,40 @@
+.doomsong-reader .window-content,
+.doomsong-reader form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.doomsong-reader form,
+.doomsong-reader .dialog-content,
+.doomsong-reader-host {
+  flex: 1;
+  min-height: 0;
+}
+
+.doomsong-reader .dialog-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.doomsong-reader-host {
+  position: relative;
+}
+
+.doomsong-reader-host iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.doomsong-import-button {
+  width: 100%;
+}
+
+.doomsong-chapters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

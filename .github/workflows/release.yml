@@ -1,0 +1,31 @@
+name: Foundry module release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify and package the module
+        shell: bash
+        run: |
+          version=$(node -p 'require("./module.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          for file in scripts/*.mjs; do node --check "$file"; done
+          archive="doomsong_importer-$version.zip"
+          zip -r "$archive" module.json README.md scripts styles
+          unzip -t "$archive"
+          echo "MODULE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Publish the manifest and ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" module.json "$MODULE_ARCHIVE" --verify-tag --generate-notes --title "Doomsong Importer $GITHUB_REF_NAME"
