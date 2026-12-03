@@ -10,11 +10,15 @@ In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [re
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
 2. Go to **Configure Settings → Module Settings → Doomsong Importer** and click **Open Importer**. Select your core rulebook PDF and click **Upload PDF**.
-3. Select chapters and item compendiums, then click **Import selected content**. Find them in the **Compendium Packs** sidebar. Open journals there or use Foundry's **Import Entry** command to copy them into your world journals. Drag items from their compendium onto a character sheet.
+3. Select chapters, the bestiary, or item compendiums, then click **Import selected content**. Find them in the **Compendium Packs** sidebar. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
 
-The importer stores one PDF in the world's data folder. **Open reader** and the journal's section links open a floating, resizable PDF reader in Foundry. Links jump to the selected page in the same window. Use **Pop out** when you want the book in a separate browser window.
+The importer stores one PDF in the world's data folder. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. Links jump to the selected page in the same window. The reader loads PDF data on demand when the server supports byte-range requests. Closing with the window's **×** minimizes it for quick reopening. Use **Unload PDF** to release the reader's memory or **Pop out** to open the current page in a separate browser window.
 
-The compendiums start with GM-only access. Run the importer again to add chapters or restore missing entries. It skips existing compendium entries so edits survive a rerun. If the core PDF is already uploaded, use the same importer to add the item packs.
+The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.
+
+**Doomsong Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Source links open the original statblock.
+
+The compendiums start with GM-only access. Run the importer again to add chapters or restore missing entries. Existing actor and item entries retain their edits. If the core PDF is already uploaded, the importer can reuse it.
 
 | Item compendium | Contents |
 | --- | --- |
@@ -24,4 +28,11 @@ The compendiums start with GM-only access. Run the importer again to add chapter
 
 Item notes link back to the source page. With **Use artwork from the uploaded PDF** selected, the importer crops illustrations and patron emblems into icons and stores them in your world's data folder. Entries without an individual illustration use shared category or patron artwork. Run the item import again to fill existing default icons. Your custom item images are preserved.
 
-The module contains no PDF or book artwork. Maps and supplements are outside this first release.
+## Import the Map of the Plaguescape
+
+1. Go to **Configure Settings → Module Settings → Plaguescape Scenes** and click **Open Map Importer**.
+2. Select the single-page **Map of the Plaguescape** PDF and click **Create GM and player scenes**.
+
+**The Plaguescape** appears in player navigation. **The Plaguescape (GM)** stays hidden from player navigation and is reserved for future location pins from *Lord Have Mercy Upon Us*. Both are gridless world scenes and share one WebP background with the labels printed on the map. The importer leaves the active scene alone. Run it again to restore a missing scene without overwriting the other scene's edits.
+
+The module ships without PDFs or book artwork. Imports read your local PDFs and store the generated assets in your Foundry world.

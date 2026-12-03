@@ -21,35 +21,54 @@ export function readerPage(anchor, path) {
 
 let reader;
 let opening;
+let readerPath;
+const requestedPage = new WeakMap();
+
+function navigate(frame, viewer) {
+  const page = requestedPage.get(frame);
+  if (!page || !viewer?.pdfLinkService?.pagesCount) return;
+  viewer.pdfLinkService.goToPage(page);
+  requestedPage.delete(frame);
+}
 
 export async function openReader(path, page = 1) {
   if (opening) await opening;
   const url = viewerURL(path, page);
+  if (reader?.rendered && readerPath !== path) await reader.close({ unload: true });
   if (reader?.rendered) {
     const frame = reader.element.querySelector("iframe");
-    const viewer = frame?.contentWindow?.PDFViewerApplication;
-    if (viewer?.pdfDocument && frame.dataset.source === path) viewer.pdfLinkService.goToPage(page);
-    else if (frame) {
-      frame.dataset.source = path;
-      frame.src = url;
+    if (reader.minimized) await reader.maximize();
+    if (frame) {
+      requestedPage.set(frame, page);
+      navigate(frame, frame.contentWindow?.PDFViewerApplication);
     }
     reader.bringToFront();
     return;
   }
 
-  const dialog = new foundry.applications.api.DialogV2({
-    window: { title: "Doomsong", resizable: true },
+  class ReaderDialog extends foundry.applications.api.DialogV2 {
+    close(options = {}) {
+      if (this.rendered && !options.unload) return this.minimize();
+      return super.close(options);
+    }
+  }
+
+  const dialog = new ReaderDialog({
+    window: { title: "Doomsong", resizable: true, minimizable: true },
     classes: ["doomsong-reader"],
     position: { width: 1000, height: 800 },
     content: '<div class="doomsong-reader-host"></div>',
     buttons: [
       { action: "popout", label: "Pop out", callback: () => {
-        const viewer = dialog.element.querySelector("iframe")?.contentWindow?.PDFViewerApplication;
-        const popup = window.open(viewerURL(path, viewer?.page || page), "doomsong-pdf-reader", "popup,width=1100,height=850");
+        const frame = dialog.element.querySelector("iframe");
+        const viewer = frame?.contentWindow?.PDFViewerApplication;
+        const current = requestedPage.get(frame) || viewer?.page || page;
+        const popup = window.open(viewerURL(path, current), "doomsong-pdf-reader", "popup,width=1100,height=850");
         if (popup) popup.focus();
         else ui.notifications.warn("Allow popups for this Foundry server to pop out Doomsong.");
       } },
-      { action: "close", label: "Close", callback: () => dialog.close() }
+      { action: "unload", label: "Unload PDF", callback: () => dialog.close({ unload: true }) },
+      { action: "minimize", label: "Minimize", callback: () => dialog.minimize() }
     ],
     form: { closeOnSubmit: false }
   });
@@ -58,18 +77,30 @@ export async function openReader(path, page = 1) {
     if (!host || host.firstChild) return;
     const frame = document.createElement("iframe");
     frame.title = "Doomsong PDF";
-    frame.dataset.source = path;
+    const configure = event => {
+      if (event.detail?.source !== frame.contentWindow) return;
+      const options = frame.contentWindow.PDFViewerApplicationOptions;
+      options?.set("disableStream", true);
+      options?.set("disableAutoFetch", true);
+      host.ownerDocument.removeEventListener("webviewerloaded", configure);
+    };
+    host.ownerDocument.addEventListener("webviewerloaded", configure);
     frame.addEventListener("load", async () => {
+      host.ownerDocument.removeEventListener("webviewerloaded", configure);
       const viewer = frame.contentWindow?.PDFViewerApplication;
       if (!viewer) return;
       await viewer.initializedPromise;
       if (viewer.pdfLinkService) viewer.pdfLinkService.externalLinkTarget = 2;
+      viewer.eventBus?.on("documentinit", () => navigate(frame, viewer));
+      navigate(frame, viewer);
     });
+    dialog.addEventListener("close", () => host.ownerDocument.removeEventListener("webviewerloaded", configure), { once: true });
     frame.src = url;
     host.append(frame);
   });
   dialog.addEventListener("close", () => { if (reader === dialog) reader = undefined; });
   reader = dialog;
+  readerPath = path;
   try {
     opening = dialog.render({ force: true });
     await opening;

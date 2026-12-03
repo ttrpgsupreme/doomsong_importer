@@ -1,35 +1,17 @@
+import { BESTIARY, readBestiary } from "./bestiary.mjs";
 import { readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
+import { journalSections, readJournalSection } from "./journal-text.mjs";
+import { withPDF } from "./pdf-source.mjs";
+import { escapeHTML } from "./pdf-text.mjs";
+import { registerPlaguescapeImporter } from "./plaguescape.mjs";
 import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
 
 const MODULE = "doomsong_importer";
 const SOURCE = "coreBook";
 const source = () => game.settings.get(MODULE, SOURCE);
 const storage = () => `worlds/${game.world.id}/${MODULE}`;
-const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-})[character]);
-
-async function withPDF(options, read) {
-  const route = foundry.utils.getRoute("scripts/pdfjs");
-  const pdfjs = await import(`${route}/build/pdf.mjs`);
-  pdfjs.GlobalWorkerOptions.workerSrc = `${route}/build/pdf.worker.mjs`;
-  const task = pdfjs.getDocument({
-    ...options,
-    isEvalSupported: false,
-    cMapUrl: `${route}/web/cmaps/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${route}/web/standard_fonts/`,
-    wasmUrl: `${route}/web/wasm/`,
-    iccUrl: `${route}/web/iccs/`
-  });
-  try {
-    return await read(await task.promise);
-  } finally {
-    await task.destroy();
-  }
-}
 
 async function uploadBook(file) {
   const contents = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, readContents);
@@ -69,30 +51,103 @@ async function getPack(name, label, type) {
   return pack;
 }
 
-async function createJournals(book, selected) {
+async function createJournals(book, selected, pdf, status) {
   const pack = await getPack("doomsong-core-journals", "Doomsong Core Rulebook", "JournalEntry");
   const entries = await pack.getIndex({ fields: [`flags.${MODULE}.chapter`] });
-  const existing = new Set(entries.map(entry => entry.flags?.[MODULE]?.chapter));
-  const journals = [];
+  const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.chapter, entry._id]));
+  let added = 0;
+  let textPages = 0;
   for (const [index, chapter] of book.contents.entries()) {
-    if (!selected.has(chapter.page) || existing.has(chapter.page)) continue;
-    journals.push({
+    if (!selected.has(chapter.page)) continue;
+    status.textContent = `Reading chapter text · ${chapter.title}`;
+    const document = existing.has(chapter.page) ? await pack.getDocument(existing.get(chapter.page)) : undefined;
+    const imported = new Set(document?.pages.map(page => page.getFlag(MODULE, "sourceText")));
+    const sections = journalSections(chapter, book.contents[index + 1]?.page ?? pdf.numPages + 1);
+    const pages = [];
+    for (const [position, section] of sections.entries()) {
+      if (imported.has(section.start)) continue;
+      const content = await readJournalSection(pdf, section, (number, label) => readerLink(book.path, number, label));
+      if (!content) continue;
+      pages.push({
+        name: section.name,
+        sort: (position + 1) * CONST.SORT_INTEGER_DENSITY,
+        type: "text",
+        text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content },
+        flags: { [MODULE]: { sourceText: section.start } }
+      });
+    }
+    if (document) {
+      if (pages.length) await document.createEmbeddedDocuments("JournalEntryPage", pages);
+      textPages += pages.length;
+      continue;
+    }
+    await pack.documentClass.create({
       name: chapter.title,
       sort: (index + 1) * CONST.SORT_INTEGER_DENSITY,
       ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
       flags: { [MODULE]: { chapter: chapter.page } },
       pages: [{
-        name: chapter.title,
+        name: "PDF links",
+        sort: 0,
         type: "text",
         text: {
           format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML,
           content: `<p>${readerLink(book.path, chapter.page, "Read in Doomsong")}</p>${sectionLinks(chapter.sections, book.path)}`
         }
-      }]
+      }, ...pages]
+    }, { pack: pack.collection });
+    added++;
+    textPages += pages.length;
+  }
+  return { added, textPages };
+}
+
+async function createMonsters(book, creatures) {
+  const pack = await getPack("doomsong-core-bestiary", BESTIARY, "Actor");
+  const entries = await pack.getIndex({ fields: [`flags.${MODULE}.creature`] });
+  const existing = new Set(entries.map(entry => entry.flags?.[MODULE]?.creature));
+  const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
+  const byName = new Map(creatures.map(creature => [creature.name, creature]));
+  const actors = [];
+  for (const creature of creatures) {
+    const { name, page, folder, stats: [toughness, footing] } = creature;
+    const id = `${page}:${name}`;
+    if (existing.has(id)) continue;
+    if (!folders.has(folder)) {
+      const document = await foundry.documents.Folder.create({ name: folder, type: "Actor" }, { pack: pack.collection });
+      folders.set(folder, document.id);
+    }
+    const base = byName.get(creature.inherits);
+    const abilities = new Map([...(base?.abilities ?? []), ...creature.abilities].map(ability => [ability.name, ability.text]));
+    const moves = {};
+    for (const { act, name, text } of [...(base?.moves ?? []), ...creature.moves]) {
+      moves[act] ??= {};
+      moves[act][foundry.utils.randomID()] = { name, text };
+    }
+    const mechanics = [...abilities.values()].join(" ");
+    const dice = mechanics.match(/gains? (two|three) (?:action )?dice at the start/i)?.[1];
+    const minimum = mechanics.match(/minimum value of (\d+)/i)?.[1];
+    const traits = Object.fromEntries(creature.traits.map(trait => [foundry.utils.randomID(), trait]));
+    const notes = creature.note ? `<p>${escapeHTML(creature.note)}</p>` : "";
+    actors.push({
+      name, type: "npc", folder: folders.get(folder),
+      flags: { [MODULE]: { creature: id } },
+      system: {
+        toughness: { value: toughness, max: toughness },
+        footing: { value: footing, max: footing },
+        moves, traits,
+        base_action_dice: dice === "three" ? 3 : dice === "two" ? 2 : 1,
+        min_difficulty: Number(minimum) || 0,
+        vibes: creature.vibes ?? "",
+        wants: "", hates: "",
+        notes: `${notes}<p>${readerLink(book.path, page, `Doomsong, p. ${page - 2}`)}</p>`
+      },
+      items: Array.from(abilities, ([name, text]) => ({
+        name, type: "ability", system: { rank: 1, page: `DS:${page - 2}`, ranks: { rank1: { rank: 1, text } } }
+      }))
     });
   }
-  if (!journals.length) return 0;
-  return (await pack.documentClass.createDocuments(journals, { pack: pack.collection })).length;
+  return actors.length ? (await pack.documentClass.createDocuments(actors, { pack: pack.collection })).length : 0;
 }
 
 async function createItems(book, key, items, artwork) {
@@ -147,7 +202,8 @@ function importerOptions() {
     ${book.contents.map(chapter => `<label><input type="checkbox" name="chapter" value="${chapter.page}" checked> ${escapeHTML(chapter.title)}</label>`).join("")}
     </fieldset>` : "";
   const packs = `<fieldset class="doomsong-chapters">
-    <legend>Item compendiums</legend>
+    <legend>Compendiums</legend>
+    <label><input type="checkbox" name="bestiary" checked> ${BESTIARY}</label>
     ${Object.entries(ITEM_PACKS).map(([key, label]) => `<label><input type="checkbox" name="itemPack" value="${key}" checked> ${label}</label>`).join("")}
     <label><input type="checkbox" name="artwork" checked> Use artwork from the uploaded PDF</label>
     </fieldset>`;
@@ -168,12 +224,13 @@ function importerOptions() {
           const file = app.element.querySelector('input[name="pdf"]')?.files[0];
           const selected = new Set(Array.from(app.element.querySelectorAll('[name="chapter"]:checked'), input => Number(input.value)));
           const itemPacks = Array.from(app.element.querySelectorAll('[name="itemPack"]:checked'), input => input.value);
+          const bestiary = app.element.querySelector('[name="bestiary"]')?.checked;
           if (!hasBook && !file) {
             status.textContent = "Select the Doomsong core rulebook PDF.";
             return;
           }
-          if (hasBook && !selected.size && !itemPacks.length) {
-            status.textContent = "Select at least one chapter or item compendium.";
+          if (hasBook && !selected.size && !itemPacks.length && !bestiary) {
+            status.textContent = "Select at least one chapter or compendium.";
             return;
           }
           importing = true;
@@ -183,22 +240,24 @@ function importerOptions() {
               if (!source()?.path) await uploadBook(file);
             } else {
               const counts = [];
-              if (selected.size) {
-                status.textContent = "Importing chapter journals…";
-                counts.push(`${await createJournals(book, selected)} journals`);
-              }
-              if (itemPacks.length) {
-                await withPDF({ url: pdfURL(book.path).href }, async pdf => {
-                  const artwork = app.element.querySelector('[name="artwork"]')?.checked
-                    ? createArtworkStore(pdf, `${storage()}/item-art`) : undefined;
-                  for (const key of itemPacks) {
-                    status.textContent = `Importing ${ITEM_PACKS[key]}…`;
-                    const items = await readItems(pdf, key);
-                    const { added, illustrated } = await createItems(book, key, items, artwork);
-                    counts.push(`${added} new in ${ITEM_PACKS[key]}${illustrated ? ` (${illustrated} existing items illustrated)` : ""}`);
-                  }
-                });
-              }
+              await withPDF({ url: pdfURL(book.path).href }, async pdf => {
+                if (selected.size) {
+                  const { added, textPages } = await createJournals(book, selected, pdf, status);
+                  counts.push(`${added} journals, ${textPages} text pages`);
+                }
+                if (bestiary) {
+                  status.textContent = "Reading the bestiary…";
+                  counts.push(`${await createMonsters(book, await readBestiary(pdf))} creatures`);
+                }
+                const artwork = app.element.querySelector('[name="artwork"]')?.checked
+                  ? createArtworkStore(pdf, `${storage()}/item-art`) : undefined;
+                for (const key of itemPacks) {
+                  status.textContent = `Importing ${ITEM_PACKS[key]}…`;
+                  const items = await readItems(pdf, key);
+                  const { added, illustrated } = await createItems(book, key, items, artwork);
+                  counts.push(`${added} new in ${ITEM_PACKS[key]}${illustrated ? ` (${illustrated} existing items illustrated)` : ""}`);
+                }
+              });
               status.textContent = `Added ${counts.join(", ")}.`;
               ui.notifications.info(status.textContent);
             }
@@ -234,6 +293,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
 
 Hooks.once("init", () => {
   game.settings.register(MODULE, SOURCE, { scope: "world", config: false, type: Object, default: {} });
+  registerPlaguescapeImporter(MODULE, storage);
   game.settings.registerMenu(MODULE, "importer", {
     name: "Doomsong Importer",
     label: "Open Importer",
