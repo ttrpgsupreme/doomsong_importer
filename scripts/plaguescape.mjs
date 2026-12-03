@@ -1,4 +1,5 @@
 import { withPDF } from "./pdf-source.mjs";
+import { gridlessScene, renderSceneImages } from "./scene-assets.mjs";
 
 const SETTING = "plaguescapeMap";
 const ROLES = ["players", "gm"];
@@ -13,30 +14,9 @@ export async function mapViewport(pdf) {
   return { page, viewport: page.getViewport({ scale: 4096 / width }) };
 }
 
-function encodeWebP(canvas) {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => {
-    if (blob?.type === "image/webp") resolve(blob);
-    else reject(new Error("Could not encode the Plaguescape map as WebP."));
-  }, "image/webp", 0.94));
-}
-
 async function renderMap(pdf) {
   const { page, viewport } = await mapViewport(pdf);
-  const canvas = document.createElement("canvas");
-  const thumbnail = document.createElement("canvas");
-  try {
-    const width = canvas.width = Math.round(viewport.width);
-    const height = canvas.height = Math.round(viewport.height);
-    await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport }).promise;
-    thumbnail.width = 480;
-    thumbnail.height = Math.round(height * thumbnail.width / width);
-    thumbnail.getContext("2d").drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
-    const [image, thumb] = await Promise.all([encodeWebP(canvas), encodeWebP(thumbnail)]);
-    return { image, thumb, width, height };
-  } finally {
-    canvas.width = canvas.height = thumbnail.width = thumbnail.height = 0;
-    page.cleanup();
-  }
+  return renderSceneImages(page, viewport);
 }
 
 async function prepareMap(file, directory) {
@@ -64,22 +44,28 @@ export function plaguescapeScene(asset, role, moduleId) {
   const gm = role === "gm";
   const { NONE, OBSERVER } = CONST.DOCUMENT_OWNERSHIP_LEVELS;
   return {
+    ...gridlessScene(asset, TITLE),
     name: gm ? `${TITLE} (GM)` : TITLE,
-    thumb: asset.thumb,
-    width: asset.width,
-    height: asset.height,
-    padding: 0,
-    shiftX: 0,
-    shiftY: 0,
-    active: false,
     navigation: !gm,
     ownership: { default: gm ? NONE : OBSERVER },
-    grid: { type: CONST.GRID_TYPES.GRIDLESS, size: 100, distance: 1, units: "" },
-    tokenVision: false,
-    fog: { mode: CONST.FOG_EXPLORATION_MODES.DISABLED },
-    levels: [{ name: TITLE, elevation: { bottom: 0, top: 1000000 }, background: { src: asset.src, color: "#ffffff" } }],
     flags: { [moduleId]: { plaguescape: { role, page: 1 } } }
   };
+}
+
+export function gmPlaguescapeScene(moduleId) {
+  return game.scenes.find(scene => scene.getFlag(moduleId, "plaguescape")?.role === "gm");
+}
+
+export function hasPlaguescapeMap(moduleId) {
+  return Boolean(gmPlaguescapeScene(moduleId) || game.settings.get(moduleId, SETTING)?.src);
+}
+
+export async function ensureGMPlaguescapeScene(moduleId) {
+  const scene = gmPlaguescapeScene(moduleId);
+  if (scene) return scene;
+  const asset = game.settings.get(moduleId, SETTING);
+  if (!asset?.src) throw new Error("Import the Map of the Plaguescape before adding location pins.");
+  return foundry.documents.Scene.create(plaguescapeScene(asset, "gm", moduleId));
 }
 
 export function registerPlaguescapeImporter(moduleId, storage) {

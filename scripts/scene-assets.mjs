@@ -1,0 +1,77 @@
+export function gridlessScene(asset, name) {
+  return {
+    name,
+    thumb: asset.thumb,
+    width: asset.width,
+    height: asset.height,
+    padding: 0,
+    shiftX: 0,
+    shiftY: 0,
+    active: false,
+    navigation: false,
+    ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
+    grid: { type: CONST.GRID_TYPES.GRIDLESS, size: 100, distance: 1, units: "" },
+    tokenVision: false,
+    fog: { mode: CONST.FOG_EXPLORATION_MODES.DISABLED },
+    levels: [{ name, elevation: { bottom: 0, top: 1000000 }, background: { src: asset.src, color: "#ffffff" } }]
+  };
+}
+
+function encodeWebP(canvas) {
+  return new Promise((resolve, reject) => canvas.toBlob(blob => {
+    if (blob?.type === "image/webp") resolve(blob);
+    else reject(new Error("Could not encode the scene map as WebP."));
+  }, "image/webp", 0.94));
+}
+
+export async function renderSceneImages(page, viewport, geometry = {}) {
+  const { width = Math.round(viewport.width), height = Math.round(viewport.height), x = 0, y = 0 } = geometry;
+  const canvas = document.createElement("canvas");
+  const thumbnail = document.createElement("canvas");
+  try {
+    canvas.width = width;
+    canvas.height = height;
+    await page.render({
+      canvas,
+      canvasContext: canvas.getContext("2d"),
+      viewport,
+      transform: [1, 0, 0, 1, -x, -y]
+    }).promise;
+    const thumbnailScale = 480 / Math.max(width, height);
+    thumbnail.width = Math.round(width * thumbnailScale);
+    thumbnail.height = Math.round(height * thumbnailScale);
+    thumbnail.getContext("2d").drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
+    const [image, thumb] = await Promise.all([encodeWebP(canvas), encodeWebP(thumbnail)]);
+    return { image, thumb, width, height };
+  } finally {
+    canvas.width = canvas.height = thumbnail.width = thumbnail.height = 0;
+    page.cleanup();
+  }
+}
+
+export async function openSceneAssetStore(directory) {
+  const picker = foundry.applications.apps.FilePicker;
+  try {
+    await picker.createDirectory("data", directory);
+  } catch {
+    // Foundry reports an error when the directory is already present.
+  }
+  const { files } = await picker.browse("data", directory);
+  const saved = new Map(files.map(path => [decodeURIComponent(path.split("/").pop()), path]));
+
+  async function save(name, blob) {
+    if (saved.has(name)) return saved.get(name);
+    const file = new File([blob], name, { type: "image/webp" });
+    const response = await picker.upload("data", directory, file, {}, { notify: false });
+    if (!response?.path) throw new Error(`Foundry could not save ${name}.`);
+    saved.set(name, response.path);
+    return response.path;
+  }
+
+  return async (stem, render) => {
+    const names = [`${stem}.webp`, `${stem}-thumb.webp`];
+    if (names.every(name => saved.has(name))) return { src: saved.get(names[0]), thumb: saved.get(names[1]) };
+    const { image, thumb } = await render();
+    return { src: await save(names[0], image), thumb: await save(names[1], thumb) };
+  };
+}

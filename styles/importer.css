@@ -34,3 +34,8 @@
   align-items: center;
   gap: 0.5rem;
 }
+
+.doomsong-importer-window [data-import-book] {
+  max-height: 55vh;
+  overflow: auto;
+}

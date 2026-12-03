@@ -9,14 +9,14 @@ export function viewerURL(path, page = 1) {
   return `${route}?file=${encodeURIComponent(pdfURL(path).pathname)}#page=${page}&zoom=page-width`;
 }
 
-export function readerPage(anchor, path) {
+export function readerPage(anchor, path, pageCount) {
   const expected = new URL(viewerURL(path), document.baseURI);
   const target = URL.parse(anchor.href, document.baseURI);
   if (target?.origin !== expected.origin || target.pathname !== expected.pathname) return null;
   const file = target.searchParams.get("file");
   if (!file || URL.parse(file, target)?.href !== pdfURL(path).href) return null;
   const page = Number(new URLSearchParams(target.hash.slice(1)).get("page"));
-  return Number.isInteger(page) && page >= 1 && page <= 307 ? page : null;
+  return Number.isInteger(page) && page >= 1 && page <= pageCount ? page : null;
 }
 
 let reader;
@@ -31,7 +31,7 @@ function navigate(frame, viewer) {
   requestedPage.delete(frame);
 }
 
-export async function openReader(path, page = 1) {
+export async function openReader(path, page = 1, { title = "Doomsong", showPlayers } = {}) {
   if (opening) await opening;
   const url = viewerURL(path, page);
   if (reader?.rendered && readerPath !== path) await reader.close({ unload: true });
@@ -53,21 +53,24 @@ export async function openReader(path, page = 1) {
     }
   }
 
+  function currentPage() {
+    const frame = dialog.element.querySelector("iframe");
+    const viewer = frame?.contentWindow?.PDFViewerApplication;
+    return requestedPage.get(frame) || (viewer?.pdfLinkService?.pagesCount ? viewer.page : page);
+  }
+
   const dialog = new ReaderDialog({
-    window: { title: "Doomsong", resizable: true, minimizable: true },
+    window: { title, resizable: true, minimizable: true },
     classes: ["doomsong-reader"],
     position: { width: 1000, height: 800 },
     content: '<div class="doomsong-reader-host"></div>',
     buttons: [
+      ...(showPlayers ? [{ action: "show-players", label: "Show Players", callback: () => showPlayers(currentPage()) }] : []),
       { action: "popout", label: "Pop out", callback: () => {
-        const frame = dialog.element.querySelector("iframe");
-        const viewer = frame?.contentWindow?.PDFViewerApplication;
-        const current = requestedPage.get(frame) || viewer?.page || page;
-        const popup = window.open(viewerURL(path, current), "doomsong-pdf-reader", "popup,width=1100,height=850");
+        const popup = window.open(viewerURL(path, currentPage()), "doomsong-pdf-reader", "popup,width=1100,height=850");
         if (popup) popup.focus();
         else ui.notifications.warn("Allow popups for this Foundry server to pop out Doomsong.");
       } },
-      { action: "unload", label: "Unload PDF", callback: () => dialog.close({ unload: true }) },
       { action: "minimize", label: "Minimize", callback: () => dialog.minimize() }
     ],
     form: { closeOnSubmit: false }
@@ -76,7 +79,7 @@ export async function openReader(path, page = 1) {
     const host = dialog.element.querySelector(".doomsong-reader-host");
     if (!host || host.firstChild) return;
     const frame = document.createElement("iframe");
-    frame.title = "Doomsong PDF";
+    frame.title = title;
     const configure = event => {
       if (event.detail?.source !== frame.contentWindow) return;
       const options = frame.contentWindow.PDFViewerApplicationOptions;

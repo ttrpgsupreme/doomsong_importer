@@ -1,20 +1,21 @@
 import { cleanText, escapeHTML, joinRuns, textRuns } from "./pdf-text.mjs";
 
 export function journalSections(chapter, end) {
-  const starts = new Map([[chapter.page, chapter.title]]);
+  const starts = new Map([[chapter.page, { name: chapter.title }]]);
   function add(sections) {
     for (const section of sections) {
       if (section.page >= chapter.page && section.page < end) {
-        if (starts.has(section.page) && starts.get(section.page) !== section.title) {
-          starts.set(section.page, `${starts.get(section.page)} / ${section.title}`);
-        } else starts.set(section.page, section.title);
+        const existing = starts.get(section.page);
+        if (existing && existing.name !== section.title) existing.name += ` / ${section.title}`;
+        else starts.set(section.page, { name: section.title });
+        if (section.grid) starts.get(section.page).grid = section.grid;
       }
       add(section.sections);
     }
   }
   add(chapter.sections);
   const ordered = [...starts.entries()].sort(([a], [b]) => a - b);
-  return ordered.map(([start, name], index) => ({ name, start, end: ordered[index + 1]?.[0] ?? end }));
+  return ordered.map(([start, data], index) => ({ ...data, start, end: ordered[index + 1]?.[0] ?? end }));
 }
 
 export function pageTextHTML(content, number, width) {
@@ -58,7 +59,7 @@ export function pageTextHTML(content, number, width) {
   return blocks.join("");
 }
 
-export async function readJournalSection(pdf, section, pageLink) {
+export async function readJournalSection(pdf, section, pageLink, firstNumberedPage = 6) {
   const chunks = [];
   for (let number = section.start; number < section.end; number++) {
     const page = await pdf.getPage(number);
@@ -66,7 +67,7 @@ export async function readJournalSection(pdf, section, pageLink) {
       const width = page.getViewport({ scale: 1 }).width;
       const html = pageTextHTML(await page.getTextContent(), number, width);
       if (!html) continue;
-      const label = number < 6 ? `PDF page ${number}` : `Page ${number - 2}`;
+      const label = number < firstNumberedPage ? `PDF page ${number}` : `Page ${number - 2}`;
       chunks.push(`<h3>${pageLink(number, label)}</h3>${html}`);
     } finally {
       page.cleanup();
