@@ -18,6 +18,8 @@ As GM, click **Show Players** in the floating reader and choose one connected pl
 
 The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.
 
+Click **Format journal compendiums** in either book importer to tidy HTML journal pages already in the core and adventure packs. It makes source-page links easier to spot, emphasizes entries such as ability levels, and turns recognizable roll results into tables. It preserves existing text and links and can be run again safely.
+
 **Doomsong Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Source links open the original statblock.
 
 With **Use PDF artwork for items and creatures** selected, 78 of the 105 bestiary entries can receive portraits from the rulebook. Related creatures share an illustration when the book provides one for their family. Entries without a suitable illustration use Foundry's default portrait. Rerun the bestiary import to fill default portraits in an existing pack. Custom portraits are preserved.

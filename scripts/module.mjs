@@ -7,6 +7,7 @@ import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
+import { formatJournalHTML, formatJournalPacks } from "./journal-format.mjs";
 import { journalSections, readJournalSection } from "./journal-text.mjs";
 import { withPDF } from "./pdf-source.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
@@ -131,7 +132,7 @@ async function createJournals(key, book, selected, pdf, status) {
         name: section.name,
         sort: (position + 1) * CONST.SORT_INTEGER_DENSITY,
         type: "text",
-        text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content },
+        text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: formatJournalHTML(content, { grid: section.grid }) },
         flags: { [MODULE]: {
           sourceText: section.start,
           ...(section.grid ? { plaguescapeLocation: { grid: section.grid, name: section.name } } : {})
@@ -154,7 +155,9 @@ async function createJournals(key, book, selected, pdf, status) {
         type: "text",
         text: {
           format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML,
-          content: `<p>${readerLink(book.path, chapter.page, `Read in ${definition.title}`)}</p>${sectionLinks(chapter.sections, book.path)}`
+          content: formatJournalHTML(
+            `<p>${readerLink(book.path, chapter.page, `Read in ${definition.title}`)}</p>${sectionLinks(chapter.sections, book.path)}`
+          )
         }
       }, ...pages]
     }, { pack: pack.collection });
@@ -266,6 +269,30 @@ async function createItems(book, key, items, artwork) {
 
 let importing = false;
 let importerWindow;
+
+async function formatImportedJournals(app) {
+  if (importing) return;
+  const status = app.element.querySelector(".doomsong-import-status");
+  const packs = ["doomsong-core-journals", ADVENTURE_JOURNALS]
+    .map(name => game.packs.get(`world.${name}`)).filter(pack => pack?.documentName === "JournalEntry");
+  if (!packs.length) {
+    status.textContent = "Import a journal compendium first.";
+    return;
+  }
+  importing = true;
+  try {
+    const { pages, journals, locked } = await formatJournalPacks(packs, MODULE, message => { status.textContent = message; });
+    const result = pages ? `Formatted ${pages} pages across ${journals} journals.` : "No journal pages needed formatting.";
+    status.textContent = locked.length ? `${result} Locked packs skipped: ${locked.join(", ")}.` : result;
+    ui.notifications.info(status.textContent);
+  } catch (error) {
+    console.error(MODULE, error);
+    status.textContent = error.message;
+    ui.notifications.error(error.message);
+  } finally {
+    importing = false;
+  }
+}
 
 function importerContent() {
   const content = document.createElement("div");
@@ -407,7 +434,9 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         { action: "import", label: "Import selected content", default: true,
           callback: (_event, _button, app) => importSelected(app) },
         { action: "read", label: "Open reader", callback: (_event, _button, app) =>
-          openBook(app.selectedBook).catch(error => ui.notifications.error(error.message)) }
+          openBook(app.selectedBook).catch(error => ui.notifications.error(error.message)) },
+        { action: "format-journals", label: "Format journal compendiums",
+          callback: (_event, _button, app) => formatImportedJournals(app) }
       ]
     });
     importerWindow = this;
