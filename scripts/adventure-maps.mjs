@@ -84,10 +84,12 @@ async function adventureJournalLinks(pack, moduleId, locations) {
 async function adventureSceneLinks(pack, moduleId) {
   if (!pack || pack.documentName !== "Scene") return new Map();
   const entries = await pack.getIndex({ fields: [`flags.${moduleId}.adventureScene`] });
-  return new Map(entries.flatMap(entry => {
+  const links = new Map();
+  for (const entry of entries.values()) {
     const page = entry.flags?.[moduleId]?.adventureScene;
-    return page ? [[page, { uuid: pack.getUuid(entry._id), name: entry.name }]] : [];
-  }));
+    if (page) links.set(page, { uuid: pack.getUuid(entry._id), name: entry.name });
+  }
+  return links;
 }
 
 function referencePages(numbers, journals, scenes, moduleId) {
