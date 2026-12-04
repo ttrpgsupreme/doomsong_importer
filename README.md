@@ -18,6 +18,8 @@ In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [re
 
 The importer stores uploaded PDFs in the world's data folder. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Closing with the window's **×** minimizes it for quick reopening. Use **Pop out** to open the current page in a separate browser window.
 
+If your host aborts an upload, put the PDF in Foundry’s data storage through your host’s file manager. In either book importer, choose **Browse server PDFs** or paste the Foundry data path, then click **Use server PDF**. The importer validates the book and reads it in place.
+
 As GM, click **Show Players** in the floating reader and choose one connected player or **All connected players**. Foundry opens the same uploaded book on the current page for those players. They can then navigate the PDF in their reader.
 
 The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.

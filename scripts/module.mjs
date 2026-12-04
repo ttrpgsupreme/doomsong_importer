@@ -74,10 +74,19 @@ async function uploadBook(key, file) {
   }
   const pdf = new File([file], definition.file, { type: "application/pdf" });
   const uploaded = await picker.upload("data", directory, pdf, { overwrite: true }, { notify: false });
-  if (!uploaded?.path) throw new Error("Foundry could not save the PDF. Check file upload permissions and storage.");
-  const book = { path: uploaded.path, contents };
-  await game.settings.set(MODULE, definition.setting, book);
-  return book;
+  if (!uploaded?.path) {
+    const size = (file.size / 1_000_000).toFixed(1);
+    throw new Error(`Foundry could not upload the ${size} MB PDF. Check your host’s upload limit and file permissions, or select a PDF already on the server.`);
+  }
+  await game.settings.set(MODULE, definition.setting, { path: uploaded.path, contents });
+}
+
+async function useServerBook(key, path) {
+  const definition = BOOKS[key];
+  const url = pdfURL(path);
+  if (!/\.pdf$/i.test(url.pathname)) throw new Error("Select a PDF from Foundry’s data storage.");
+  const contents = await withPDF({ url: url.href }, definition.read);
+  await game.settings.set(MODULE, definition.setting, { path, contents });
 }
 
 function sectionLinks(sections, path) {
@@ -522,6 +531,9 @@ function importerContent() {
       return `<section data-import-book="${key}" hidden>
         <label for="doomsong-import-${key}">${book.title} PDF</label>
         <input id="doomsong-import-${key}" type="file" accept=".pdf,application/pdf" name="pdf">
+        <label for="doomsong-server-${key}">Or use a PDF already on the server</label>
+        <input id="doomsong-server-${key}" name="serverPDF" type="text" placeholder="Foundry data path">
+        <button type="button" data-browse-pdf>Browse server PDFs</button>
       </section>`;
     }
     const chapters = uploaded.contents.map(chapter =>
@@ -570,6 +582,7 @@ async function importSelected(app) {
   const choice = app.element.querySelector('[name="book"]');
   const panel = app.element.querySelector(`[data-import-book="${key}"]`);
   const file = panel.querySelector('[name="pdf"]')?.files[0];
+  const serverPath = panel.querySelector('[name="serverPDF"]')?.value.trim();
   const selected = new Set(Array.from(panel.querySelectorAll('[name="chapter"]:checked'), input => Number(input.value)));
   const itemPacks = Array.from(panel.querySelectorAll('[name="itemPack"]:checked'), input => input.value);
   const bestiary = panel.querySelector('[name="bestiary"]')?.checked;
@@ -586,7 +599,7 @@ async function importSelected(app) {
     ["adventureAbilities", "adventure-abilities", readAdventureAbilities],
     ["adventureRelics", "adventure-relics", readRelics]
   ].filter(([name]) => panel.querySelector(`[name="${name}"]`)?.checked);
-  if (!book?.path && !file) {
+  if (!book?.path && !file && !serverPath) {
     status.textContent = `Select the ${BOOKS[key].title} PDF.`;
     return;
   }
@@ -599,10 +612,15 @@ async function importSelected(app) {
   choice.disabled = true;
   try {
     if (!book?.path) {
-      status.textContent = "Reading the PDF and uploading it…";
-      await uploadBook(key, file);
-      app.options.content = importerContent().innerHTML;
-      await app.render({ force: true });
+      if (serverPath) {
+        status.textContent = "Reading the PDF from the server…";
+        await useServerBook(key, serverPath);
+      } else {
+        status.textContent = "Reading the PDF and uploading it…";
+        await uploadBook(key, file);
+      }
+      app.refreshContent();
+      app.element.querySelector(".doomsong-import-status").textContent = "PDF ready. Select the content to import.";
       return;
     }
 
@@ -738,14 +756,30 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     });
     importerWindow = this;
     this.selectedBook = key;
-    this.addEventListener("render", () => {
-      const choice = this.element.querySelector('[name="book"]');
-      choice.addEventListener("change", () => this.selectBook(choice.value));
-      this.selectBook(this.selectedBook);
-    });
+    this.addEventListener("render", () => this.refreshContent());
     this.addEventListener("close", () => {
       if (importerWindow === this) importerWindow = undefined;
     });
+  }
+
+  refreshContent() {
+    const content = this.element.querySelector(".dialog-content");
+    content.replaceChildren(...importerContent().childNodes);
+    const choice = content.querySelector('[name="book"]');
+    choice.addEventListener("change", () => this.selectBook(choice.value));
+    for (const button of content.querySelectorAll("[data-browse-pdf]")) {
+      const input = button.closest("section").querySelector('[name="serverPDF"]');
+      button.addEventListener("click", () => {
+        new foundry.applications.apps.FilePicker.implementation({
+          type: "any", current: input.value, callback: path => {
+            input.value = path;
+            input.dispatchEvent(new Event("input"));
+          }
+        }).browse().catch(error => ui.notifications.error(error.message));
+      });
+      input.addEventListener("input", () => this.selectBook(this.selectedBook));
+    }
+    this.selectBook(this.selectedBook);
   }
 
   selectBook(key) {
@@ -758,7 +792,9 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       panel.hidden = panel.dataset.importBook !== key;
     }
     const uploaded = Boolean(source(key)?.path);
-    this.element.querySelector('button[data-action="import"]').textContent = uploaded ? "Import selected content" : "Upload PDF";
+    const serverPath = this.element.querySelector(`[data-import-book="${key}"] [name="serverPDF"]`)?.value.trim();
+    this.element.querySelector('button[data-action="import"]').textContent = uploaded ? "Import selected content" :
+      serverPath ? "Use server PDF" : "Upload PDF";
     this.element.querySelector('button[data-action="read"]').disabled = !uploaded;
     this.element.querySelector(".doomsong-import-status").textContent = "";
   }

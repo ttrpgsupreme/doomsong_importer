@@ -5,39 +5,39 @@ const SETTING = "plaguescapeMap";
 const ROLES = ["players", "gm"];
 const TITLE = "The Plaguescape";
 
-export async function mapViewport(pdf) {
+export async function mapViewport(pdf, maxWidth = 4096) {
   const wrongSource = () => new Error("Choose the single-page Doomsong Map of the Plaguescape PDF.");
   if (pdf.numPages !== 1) throw wrongSource();
   const page = await pdf.getPage(1);
   const { width, height } = page.getViewport({ scale: 1 });
   if (Math.abs(width - 963.36) > 1 || Math.abs(height - 680.4) > 1) throw wrongSource();
-  return { page, viewport: page.getViewport({ scale: 4096 / width }) };
+  return { page, viewport: page.getViewport({ scale: maxWidth / width }) };
 }
 
-async function renderMap(pdf) {
-  const { page, viewport } = await mapViewport(pdf);
-  return renderSceneImages(page, viewport);
-}
-
-async function prepareMap(file, directory) {
-  const { image, thumb, width, height } = await withPDF(
-    { data: new Uint8Array(await file.arrayBuffer()) }, renderMap
-  );
+export async function prepareMap(file, directory) {
   const picker = foundry.applications.apps.FilePicker;
-  try {
-    await picker.createDirectory("data", directory);
-  } catch {
-    await picker.browse("data", directory);
-  }
-  async function upload(blob, name) {
-    const file = new File([blob], name, { type: "image/webp" });
-    const response = await picker.upload("data", directory, file, { overwrite: true }, { notify: false });
-    if (!response?.path) throw new Error(`Foundry could not save ${name}.`);
-    return response.path;
-  }
-  const src = await upload(image, "plaguescape.webp");
-  const thumbnail = await upload(thumb, "plaguescape-thumb.webp");
-  return { src, thumb: thumbnail, width, height };
+  return withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, async pdf => {
+    const { page, viewport } = await mapViewport(pdf);
+    try {
+      await picker.createDirectory("data", directory);
+    } catch {
+      await picker.browse("data", directory);
+    }
+    async function upload(blob, name) {
+      const asset = new File([blob], name, { type: "image/webp" });
+      return (await picker.upload("data", directory, asset, { overwrite: true }, { notify: false }))?.path;
+    }
+    // Hosted Foundry installations can enforce a lower request limit than Foundry itself.
+    for (const size of [4096, 3072, 2048, 1536]) {
+      const current = size === 4096 ? viewport : page.getViewport({ scale: viewport.scale * size / 4096 });
+      const { image, thumb, width, height } = await renderSceneImages(page, current);
+      const src = await upload(image, "plaguescape.webp");
+      if (!src) continue;
+      const thumbnail = await upload(thumb, "plaguescape-thumb.webp");
+      return { src, thumb: thumbnail ?? src, width, height };
+    }
+    throw new Error("Foundry rejected the Plaguescape map upload at all supported sizes. Check the server's upload limit and world file permissions.");
+  });
 }
 
 export function plaguescapeScene(asset, role, moduleId) {
