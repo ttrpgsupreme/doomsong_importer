@@ -22,9 +22,13 @@ As GM, click **Show Players** in the floating reader and choose one connected pl
 
 The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.
 
-Select **Include published page images for selected chapters** in either importer to add image pages containing the original typography, illustrations, tables, and symbols. Look for **Published Layout** pages in the chapter journal’s sidebar. Editable text pages stay available for search and GM notes. Images are rendered and saved to your world as WebP files. Importing an entire book this way takes longer than importing text alone.
+Rerun selected chapter imports to refresh generated journal text. The importer suppresses stray adventure encounter-strip numbers, repairs repeated or broken text in common layouts, and keeps the Example Effects cards and Bultchways abscess exit grid in readable tables. Journal pages that differ from the previously generated text keep their edits.
+
+Select **Include major illustrations in journal text** in either importer to embed illustrations and maps beside their source-page headings in editable journals. The importer saves these images as WebP files in your world and skips small decorations and full-page background images. You can run it again to add illustrations to previously imported chapters.
 
 **Life Path and occult vow roll tables** imports Origin, the heresy zodiacs, numbered branches, and occult vows as native RollTables. Results link to the next table where the source identifies it, or to the relevant PDF page. Use the printed rules for choices, Doomcoin branches, and tracking unique results. **Check and damage reference journal** adds editable lookups for Special Checks, Damage, Example Effects, and the Phlegethary firebomb. The Phlegethary ability links to that lookup when both are imported.
+
+Importing the core roll tables also adds **Roll Up a Doomsong Character** to the world’s Macro Directory. Run it to roll Origin and follow your chosen Life Paths, or record rolls made separately for special rules. The final form lets you apply the rolled changes, select a defining trait, and add gear and abilities by their compendium names. The macro creates a player actor and saves the roll history in its biography.
 
 Click **Format journal compendiums** in either book importer to tidy HTML journal pages already in the core and adventure packs. It makes source-page links easier to spot, emphasizes entries such as ability levels, and turns recognizable roll results into tables. It preserves existing text and links and can be run again safely.
 

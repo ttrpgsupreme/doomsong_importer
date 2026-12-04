@@ -8,16 +8,18 @@ import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { createBookTables, positionedLines, readAdventureTables, readBookRuns, readCoreTables } from "./book-tables.mjs";
 import { registerCalendarArtworkImporter } from "./calendar-art.mjs";
+import { ensureCharacterMacro } from "./character-macro.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { readAdventureAbilities, readItems, ITEM_PACKS } from "./items.mjs";
 import { formatJournalHTML, formatJournalPacks } from "./journal-format.mjs";
-import { journalSections, readJournalSection } from "./journal-text.mjs";
+import { JOURNAL_TEXT_VERSION, journalSections, readJournalSection } from "./journal-text.mjs";
+import { insertJournalIllustrations, saveJournalIllustrations } from "./journal-art.mjs";
 import { withPDF } from "./pdf-source.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { ensureGMPlaguescapeScene, hasPlaguescapeMap, registerPlaguescapeImporter } from "./plaguescape.mjs";
 import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
-import { openWebPStore, renderJournalPageImage } from "./scene-assets.mjs";
+import { openWebPStore } from "./scene-assets.mjs";
 
 const MODULE = "doomsong_importer";
 const BOOKS = {
@@ -124,36 +126,63 @@ async function getPack(key) {
   return pack;
 }
 
-async function createJournals(key, book, selected, pdf, status, includeLayout) {
+async function createJournals(key, book, selected, pdf, status, artChapters, pdfjs) {
   const definition = BOOKS[key];
   const pack = await getPack(key === "core" ? "journals" : "adventure");
   const entries = await pack.getIndex({ fields: [`flags.${MODULE}.chapter`] });
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.chapter, entry._id]));
   let added = 0;
   let textPages = 0;
-  let layoutPages = 0;
-  let saveLayout;
+  let illustrations = 0;
+  let saveArt;
   for (const [index, chapter] of book.contents.entries()) {
     if (!selected.has(chapter.page)) continue;
     status.textContent = `Reading chapter text · ${chapter.title}`;
-    let document = existing.has(chapter.page) ? await pack.getDocument(existing.get(chapter.page)) : undefined;
+    const document = existing.has(chapter.page) ? await pack.getDocument(existing.get(chapter.page)) : undefined;
     const imported = new Map(document?.pages.map(page => [page.getFlag(MODULE, "sourceText"), page]));
     const sections = journalSections(chapter, book.contents[index + 1]?.page ?? pdf.numPages + 1);
     const pages = [];
     for (const [position, section] of sections.entries()) {
       const previous = imported.get(section.start);
-      if (previous?.getFlag(MODULE, "journalLayoutVersion") === 1) continue;
-      const read = legacy => readJournalSection(pdf, section,
-        (number, label) => readerLink(book.path, number, label), definition.firstNumberedPage, legacy);
-      if (previous) {
-        const original = await read(true);
-        if (previous.text.content !== formatJournalHTML(original, { grid: section.grid })) continue;
+      const read = (legacy, version) => readJournalSection(pdf, section,
+        (number, label) => readerLink(book.path, number, label), definition.firstNumberedPage, legacy, version);
+      let html = previous?.text.content ?? "";
+      let refresh = !previous;
+      const version = previous?.getFlag(MODULE, "journalLayoutVersion");
+      if (previous && version !== JOURNAL_TEXT_VERSION) {
+        const original = await read(!version, version);
+        refresh = html === formatJournalHTML(original, { grid: section.grid });
+        if (!version && !refresh) refresh = html === formatJournalHTML(await read(false, 1), { grid: section.grid });
       }
-      const content = await read(false);
-      if (!content) continue;
-      const html = formatJournalHTML(content, { grid: section.grid });
+      if (refresh) {
+        const content = await read(false);
+        if (content) html = formatJournalHTML(content, { grid: section.grid });
+      }
+      if (artChapters.has(chapter.page)) {
+        saveArt ??= await openWebPStore(`${storage()}/${key}-journal-art`);
+        const images = new Map();
+        for (let number = section.start; number < section.end; number++) {
+          status.textContent = `Reading illustrations · ${chapter.title} · PDF page ${number}`;
+          const paths = await saveJournalIllustrations(pdf, number, pdfjs, saveArt, key);
+          if (!paths.length) continue;
+          const label = number < definition.firstNumberedPage ? `PDF page ${number}` : `Page ${number - 2}`;
+          images.set(label, paths);
+        }
+        if (images.size) {
+          const enriched = insertJournalIllustrations(html, images, label => {
+            const number = Number(label.match(/\d+$/)[0]) + (label.startsWith("PDF") ? 0 : 2);
+            return readerLink(book.path, number, label);
+          });
+          html = enriched.content;
+          illustrations += enriched.added;
+        }
+      }
+      if (!html) continue;
       if (previous) {
-        await previous.update({ "text.content": html, [`flags.${MODULE}.journalLayoutVersion`]: 1 });
+        if (html !== previous.text.content || refresh) {
+          await previous.update({ "text.content": html,
+            ...(refresh ? { [`flags.${MODULE}.journalLayoutVersion`]: JOURNAL_TEXT_VERSION } : {}) });
+        }
         continue;
       }
       pages.push({
@@ -162,7 +191,7 @@ async function createJournals(key, book, selected, pdf, status, includeLayout) {
         type: "text",
         text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: html },
         flags: { [MODULE]: {
-          journalLayoutVersion: 1,
+          journalLayoutVersion: JOURNAL_TEXT_VERSION,
           sourceText: section.start,
           ...(section.grid ? { plaguescapeLocation: { grid: section.grid, name: section.name } } : {})
         } }
@@ -171,7 +200,7 @@ async function createJournals(key, book, selected, pdf, status, includeLayout) {
     if (document) {
       if (pages.length) await document.createEmbeddedDocuments("JournalEntryPage", pages);
     } else {
-      document = await pack.documentClass.create({
+      await pack.documentClass.create({
         name: chapter.title,
         sort: (index + 1) * CONST.SORT_INTEGER_DENSITY,
         ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
@@ -191,24 +220,8 @@ async function createJournals(key, book, selected, pdf, status, includeLayout) {
       added++;
     }
     textPages += pages.length;
-    if (!includeLayout) continue;
-    saveLayout ??= await openWebPStore(`${storage()}/${key}-journal-pages`);
-    const layouts = new Set(document.pages.map(page => page.getFlag(MODULE, "publishedPage")));
-    const end = book.contents[index + 1]?.page ?? pdf.numPages + 1;
-    for (let number = chapter.page; number < end; number++) {
-      if (layouts.has(number)) continue;
-      status.textContent = `Importing original layout · ${chapter.title} · PDF page ${number}`;
-      const src = await saveLayout(`page-${number}`, async () => renderJournalPageImage(await pdf.getPage(number)));
-      const label = number < definition.firstNumberedPage ? `PDF page ${number}` : `Page ${number - 2}`;
-      await document.createEmbeddedDocuments("JournalEntryPage", [{
-        name: `Published Layout · ${label}`, type: "image", src,
-        sort: (1000 + number) * CONST.SORT_INTEGER_DENSITY,
-        flags: { [MODULE]: { publishedPage: number } }
-      }]);
-      layoutPages++;
-    }
   }
-  return { added, textPages, layoutPages };
+  return { added, textPages, illustrations };
 }
 
 async function addJournalReferences(pack, book, links) {
@@ -249,7 +262,12 @@ async function createCheckReferences(pdf, book) {
   for (const [name, start, end] of [
     ["Special Checks and Damage", 98, 106], ["Example Effects", 294, 298], ["Phlegethary Firebomb Effects", 146, 147]
   ]) {
-    if (journal?.pages.some(page => page.name === name)) continue;
+    const previous = journal?.pages.find(page => page.name === name);
+    if (previous && (start === 146 || previous.getFlag(MODULE, "journalLayoutVersion") === JOURNAL_TEXT_VERSION)) continue;
+    if (previous) {
+      const old = await readJournalSection(pdf, { start, end }, (page, label) => readerLink(book.path, page, label), 6, false, 1);
+      if (previous.text.content !== formatJournalHTML(old)) continue;
+    }
     let content;
     if (start === 146) {
       const runs = await readBookRuns(pdf, start);
@@ -264,9 +282,13 @@ async function createCheckReferences(pdf, book) {
     } else {
       content = await readJournalSection(pdf, { start, end }, (page, label) => readerLink(book.path, page, label));
     }
-    pages.push({ name, type: "text", text: {
-      format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: formatJournalHTML(content)
-    } });
+    const html = formatJournalHTML(content);
+    if (previous) {
+      await previous.update({ "text.content": html, [`flags.${MODULE}.journalLayoutVersion`]: JOURNAL_TEXT_VERSION });
+    } else {
+      pages.push({ name, type: "text", text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: html },
+        flags: { [MODULE]: { journalLayoutVersion: JOURNAL_TEXT_VERSION } } });
+    }
   }
   if (journal) {
     if (pages.length) await journal.createEmbeddedDocuments("JournalEntryPage", pages);
@@ -528,7 +550,7 @@ function importerContent() {
       </fieldset>`;
     return `<section data-import-book="${key}" hidden>
       <fieldset class="doomsong-chapters"><legend>Chapter journals</legend>${chapters}
-        <label><input type="checkbox" name="journalLayout"> Include published page images for selected chapters</label>
+        <label><input type="checkbox" name="journalArtwork"> Include major illustrations in journal text</label>
       </fieldset>
       ${packs}
     </section>`;
@@ -554,7 +576,8 @@ async function importSelected(app) {
   const includeArtwork = panel.querySelector('[name="artwork"]')?.checked;
   const locationScenes = panel.querySelector('[name="locationScenes"]')?.checked;
   const locationPins = panel.querySelector('[name="locationPins"]')?.checked;
-  const journalLayout = panel.querySelector('[name="journalLayout"]')?.checked;
+  const journalArtwork = panel.querySelector('[name="journalArtwork"]')?.checked;
+  const artChapters = journalArtwork ? new Set(selected) : new Set();
   const tables = panel.querySelector('[name="tables"]')?.checked;
   const checks = panel.querySelector('[name="checks"]')?.checked;
   const questTracker = panel.querySelector('[name="questTracker"]')?.checked;
@@ -595,9 +618,9 @@ async function importSelected(app) {
       let importedTables;
       if (locationPins) for (const location of locations.values()) selected.add(location.chapter);
       if (selected.size) {
-        const { added, textPages, layoutPages } = await createJournals(key, book, selected, pdf, status, journalLayout);
+        const { added, textPages, illustrations } = await createJournals(key, book, selected, pdf, status, artChapters, pdfjs);
         counts.push(`${added} journals, ${textPages} text pages`);
-        if (journalLayout) counts.push(`${layoutPages} published page images`);
+        if (journalArtwork) counts.push(`${illustrations} inline journal illustrations`);
       }
       if (locationScenes) {
         const pack = await getPack("adventure-scenes");
@@ -611,6 +634,7 @@ async function importSelected(app) {
           : await readAdventureTables(pdf, new Map([...locations, ...extra.map(location => [location.page, location])]), progress);
         importedTables = await createBookTables(pack, parsed, MODULE, key, bookReference, progress);
         counts.push(`${importedTables.added} roll tables`);
+        if (key === "core") await ensureCharacterMacro();
       }
       if (checks) counts.push(`${await createCheckReferences(pdf, book)} check reference journals`);
       if (questTracker) counts.push(`${await createAdventureQuest(pdf, book)} quest tracker journals`);

@@ -98,3 +98,13 @@
 .doomsong-journal-copy .doomsong-roll-table p {
   margin: 0;
 }
+
+.doomsong-journal-art {
+  margin: 0.75rem 0;
+}
+
+.doomsong-journal-art img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}

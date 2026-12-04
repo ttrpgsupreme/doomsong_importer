@@ -24,21 +24,6 @@ function encodeWebP(canvas) {
   }, "image/webp", 0.94));
 }
 
-export async function renderJournalPageImage(page) {
-  const { width, height } = page.getViewport({ scale: 1 });
-  const viewport = page.getViewport({ scale: 1600 / Math.max(width, height) });
-  const canvas = document.createElement("canvas");
-  try {
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport }).promise;
-    return await encodeWebP(canvas);
-  } finally {
-    canvas.width = canvas.height = 0;
-    page.cleanup();
-  }
-}
-
 export async function renderSceneImages(page, viewport, geometry = {}) {
   const { width = Math.round(viewport.width), height = Math.round(viewport.height), x = 0, y = 0 } = geometry;
   const canvas = document.createElement("canvas");
@@ -84,7 +69,9 @@ export async function openWebPStore(directory) {
   }
   return async (stem, render) => {
     const name = `${stem}.webp`;
-    return saved.get(name) ?? save(name, await render());
+    if (saved.has(name)) return saved.get(name);
+    const blob = await render();
+    return blob ? save(name, blob) : undefined;
   };
 }
 

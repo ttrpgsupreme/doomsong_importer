@@ -237,7 +237,7 @@ function randomLoot(runs) {
   return rows.flatMap(({ text, range: [low, high] }) => [{ text, range: [low, low] }, { text, range: [high, high] }]);
 }
 
-function abscessExits(runs) {
+export function abscessExits(runs) {
   const columns = [70, 129, 188, 248, 308, 368, 434];
   const rows = runs.filter(run => run.x >= 56 && run.x <= 62 && run.y >= 72 && run.y < 195 &&
     /^[1-6]$/.test(run.text)).sort((a, b) => b.y - a.y);
