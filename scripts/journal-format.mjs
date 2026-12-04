@@ -136,33 +136,3 @@ export function formatJournalHTML(content, { grid } = {}) {
   emphasizeBlock();
   return template.innerHTML;
 }
-
-export async function formatJournalPacks(packs, moduleId, progress) {
-  let pages = 0;
-  let journals = 0;
-  const locked = [];
-  for (const pack of packs) {
-    if (pack.locked) {
-      locked.push(pack.title);
-      continue;
-    }
-    const index = await pack.getIndex();
-    for (const entry of index.values()) {
-      progress(`Formatting ${pack.title} · ${entry.name}`);
-      const journal = await pack.getDocument(entry._id);
-      const updates = [];
-      for (const page of journal?.pages ?? []) {
-        if (page.type !== "text" || page.text.format !== CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML) continue;
-        if (page.getFlag(moduleId, "bookReferences")) continue;
-        const grid = page.getFlag(moduleId, "plaguescapeLocation")?.grid;
-        const content = formatJournalHTML(page.text.content, { grid });
-        if (content !== page.text.content) updates.push({ _id: page.id, "text.content": content });
-      }
-      if (!updates.length) continue;
-      await journal.updateEmbeddedDocuments("JournalEntryPage", updates);
-      pages += updates.length;
-      journals++;
-    }
-  }
-  return { pages, journals, locked };
-}

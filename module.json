@@ -2,7 +2,7 @@
   "id": "doomsong_importer",
   "title": "Doomsong Importer",
   "description": "Import Doomsong journals, artwork, actors, items, roll tables, and Plaguescape scenes from your PDFs.",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "compatibility": {
     "minimum": "14",
     "verified": "14"
@@ -15,5 +15,5 @@
   "url": "https://github.com/ttrpgsupreme/doomsong_importer",
   "readme": "https://github.com/ttrpgsupreme/doomsong_importer#readme",
   "manifest": "https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json",
-  "download": "https://github.com/ttrpgsupreme/doomsong_importer/releases/download/v0.5.3/doomsong_importer-0.5.3.zip"
+  "download": "https://github.com/ttrpgsupreme/doomsong_importer/releases/download/v0.5.4/doomsong_importer-0.5.4.zip"
 }

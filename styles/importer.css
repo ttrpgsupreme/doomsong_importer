@@ -40,6 +40,10 @@
   overflow: auto;
 }
 
+.doomsong-import-status {
+  white-space: pre-line;
+}
+
 .doomsong-journal-copy {
   max-inline-size: 76ch;
   margin-inline: auto;

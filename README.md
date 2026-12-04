@@ -16,9 +16,9 @@ In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [re
 2. Go to **Configure Settings → Module Settings → Doomsong Core Import** and click **Open Importer**. Select your core rulebook PDF and click **Upload PDF**.
 3. Select the chapters and compendiums you want, then click **Import selected content**. Find the packs under **Compendium Packs → Doomsong Core**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
 
-The importer stores uploaded PDFs in the world's data folder. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Closing with the window's **×** minimizes it for quick reopening. Use **Pop out** to open the current page in a separate browser window.
+The importer stores the core PDF as a file in the world's data folder. Anyone who can reach the Foundry file URL can open it. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Closing with the window's **×** minimizes it for quick reopening. Use **Pop out** to open the current page in a separate browser window.
 
-If your host aborts an upload, put the PDF in Foundry’s data storage through your host’s file manager. In either book importer, choose **Browse server PDFs** or paste the Foundry data path, then click **Use server PDF**. The importer validates the book and reads it in place.
+If your host aborts a core upload, put the PDF in Foundry’s data storage through your host’s file manager. In the core importer, choose **Browse server PDFs** or paste the Foundry data path, then click **Use server PDF**. The importer validates the book and reads it in place.
 
 As GM, click **Show Players** in the floating reader and choose one connected player or **All connected players**. Foundry opens the same uploaded book on the current page for those players. They can then navigate the PDF in their reader.
 
@@ -30,11 +30,9 @@ Select **Include major illustrations in journal text** in either importer to emb
 
 **Life Path and occult vow roll tables** imports Origin, the heresy zodiacs, numbered branches, and occult vows as native RollTables. Results link to the next table where the source identifies it, or to the relevant PDF page. Use the printed rules for choices, Doomcoin branches, and tracking unique results. **Check and damage reference journal** adds editable lookups for Special Checks, Damage, Example Effects, and the Phlegethary firebomb. The Phlegethary ability links to that lookup when both are imported.
 
-Importing the core roll tables adds **Roll Up a Doomsong Character** to the world’s Macro Directory. Run it with the core PDF uploaded. The macro automatically rolls Origin, chooses branches, follows the printed Paths boxes, and creates a player actor without prompting. It sets the birth name, traits, defining trait, goal, and recognized stat, XP, gear, and ability changes. The biography records each roll with links to the source, including narrative effects and any item names the importer could not resolve. If the source text does not yield a continuation, the macro rolls a Guild motive and records the fallback.
+Importing the core roll tables adds **Roll Up a Doomsong Character** to the world’s Macro Directory. Run it with the core PDF uploaded. The macro automatically rolls Origin, chooses branches, follows the printed Paths boxes, and creates a player actor without prompting. It sets the birth name, traits, defining trait, goal, and recognized stat, XP, gear, and ability changes. Each copy of a rolled gear item appears on the character sheet. The biography records each roll with links to the source, including narrative effects and any item names the importer could not resolve. If the source text does not yield a continuation, the macro rolls a Guild motive and records the fallback.
 
-Click **Format journal compendiums** in either book importer to tidy HTML journal pages already in the core and adventure packs. It makes source-page links easier to spot, emphasizes entries such as ability levels, and turns recognizable roll results into tables. It preserves existing text and links and can be run again safely.
-
-**Doomsong Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Source links open the original statblock.
+**Doomsong Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Both actor importers fill empty Wants and Hates fields from the books’ labels and add a **Book Description** section to Notes where matching prose is available. Rerunning the import can refresh an unedited generated description while preserving other notes. Source links open the original statblock.
 
 With **Use PDF artwork for items and creatures** selected, 78 of the 105 bestiary entries can receive portraits from the rulebook. Related creatures share an illustration when the book provides one for their family. Entries without a suitable illustration use Foundry's default portrait. Rerun the bestiary import to fill default portraits in an existing pack. Custom portraits are preserved.
 
@@ -51,12 +49,16 @@ Item notes link back to the source page. The artwork option also crops item illu
 ## Import Lord Have Mercy Upon Us
 
 1. Go to **Configure Settings → Module Settings → Doomsong Lord Have Mercy Upon Us Import** and click **Open Importer**. Both book settings open the same window. Use the **Book** selector to switch between them.
-2. Upload the 348-page *Lord Have Mercy Upon Us* PDF, select chapters or regions, and click **Import selected content**.
+2. Select the 348-page *Lord Have Mercy Upon Us* PDF and click **Load private PDF**. Then select chapters or regions and click **Import selected content**.
 3. Find the adventure's journal and **Location Scenes** compendiums under **Compendium Packs → Lord Have Mercy Upon Us**. Use Foundry's **Import Entry** command to copy a location scene into your world.
 
-Adventure journals contain editable source text and links back to the PDF. The regional journals include separate pages for locations and store their published grid references.
+The adventure PDF stays in the GM’s browser storage. Select the file again when using a different browser or GM account, or after clearing browser data. Adventure source links open the private PDF in the reader. If an older importer uploaded the adventure PDF, remove that server copy through your Foundry host’s file manager. Generated map and journal images still use Foundry file storage and can be opened by anyone with their direct URLs.
+
+Adventure journals contain editable source text. The regional journals include separate pages for locations and store their published grid references.
 
 With **Create the location scene compendium** checked, the importer crops 70 maps from your adventure PDF, including the Crossroads, the Bultchways, and both Leech Market layouts. Scenes are gridless and grouped by region. With **Add location pins to the GM Plaguescape map** checked, the importer adds 49 pins. Each pin opens a private world journal with links to location text, area scenes, and available roll tables. The pin option imports the regional journals it needs. Reruns restore missing entries and preserve existing scene and pin edits.
+
+If a selected import fails, the importer reports the affected compendium and continues with the remaining selections. Retry the failed selections after correcting the reported error.
 
 | Adventure compendium | Contents |
 | --- | --- |

@@ -3,6 +3,7 @@ import {
   supplementalLocations
 } from "./adventure-maps.mjs";
 import { readAdventureActors, readAdventureQuest, readRelics } from "./adventure-content.mjs";
+import { ADVENTURE_MOTIVES, CORE_MOTIVES, readCreatureMotives } from "./creature-motives.mjs";
 import { BESTIARY, readBestiary } from "./bestiary.mjs";
 import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
@@ -12,10 +13,11 @@ import { ensureCharacterMacro } from "./character-macro.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { readAdventureAbilities, readItems, ITEM_PACKS } from "./items.mjs";
-import { formatJournalHTML, formatJournalPacks } from "./journal-format.mjs";
+import { formatJournalHTML } from "./journal-format.mjs";
 import { JOURNAL_TEXT_VERSION, journalSections, readJournalSection } from "./journal-text.mjs";
 import { insertJournalIllustrations, saveJournalIllustrations } from "./journal-art.mjs";
 import { withPDF } from "./pdf-source.mjs";
+import { LOCAL_ADVENTURE, privateAdventureURL, savePrivateAdventure } from "./private-adventure.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { ensureGMPlaguescapeScene, hasPlaguescapeMap, registerPlaguescapeImporter } from "./plaguescape.mjs";
 import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
@@ -56,15 +58,21 @@ async function openBook(key, page = 1) {
   if (!Number.isSafeInteger(page) || page < 1 || page > definition.pageCount) return;
   const book = source(key);
   if (!book?.path) throw new Error(`Upload ${definition.title} before opening its reader.`);
-  await openReader(book.path, page, {
+  const path = key === "adventure" ? await privateAdventureURL() : book.path;
+  await openReader(path, page, {
     title: definition.title,
-    showPlayers: game.user.isGM ? current => showBookPage(MODULE, key, current) : undefined
+    showPlayers: key === "core" && game.user.isGM ? current => showBookPage(MODULE, key, current) : undefined
   });
 }
 
 async function uploadBook(key, file) {
   const definition = BOOKS[key];
   const contents = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, definition.read);
+  if (key === "adventure") {
+    await savePrivateAdventure(file);
+    await game.settings.set(MODULE, definition.setting, { path: LOCAL_ADVENTURE, contents });
+    return;
+  }
   const picker = foundry.applications.apps.FilePicker;
   const directory = storage();
   try {
@@ -97,7 +105,8 @@ function sectionLinks(sections, path) {
 }
 
 function readerLink(path, page, label) {
-  return `<a class="doomsong-reader-link" href="${escapeHTML(viewerURL(path, page))}" target="_blank" rel="noopener">${escapeHTML(label)}</a>`;
+  const href = path === LOCAL_ADVENTURE ? `#doomsong-adventure-page=${page}` : viewerURL(path, page);
+  return `<a class="doomsong-reader-link" href="${escapeHTML(href)}" target="_blank" rel="noopener">${escapeHTML(label)}</a>`;
 }
 
 function bookReference(code, page, label) {
@@ -392,10 +401,16 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
   const byName = new Map([...baseCreatures, ...creatures].map(creature => [creature.name.toLowerCase(), creature]));
   const actors = [];
-  const imageUpdates = [];
+  const actorUpdates = [];
   let updatedActions = 0;
+  let updatedMotives = 0;
+  let updatedDescriptions = 0;
   for (const creature of creatures) {
     const { name, page, folder, stats: [toughness, footing] } = creature;
+    const description = creature.description?.length
+      ? `<h3>Book Description</h3>${creature.description.map(text => `<p>${escapeHTML(text)}</p>`).join("")}` +
+        `<p>${readerLink(book.path, creature.descriptionPage, `Description source, p. ${creature.descriptionPage - 2}`)}</p>`
+      : "";
     const id = `${page}:${name}`;
     const entry = existing.get(id);
     const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
@@ -407,14 +422,28 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
       moves[act][foundry.utils.randomID()] = { name, text };
     }
     if (entry) {
-      if (img) imageUpdates.push({ _id: entry._id, img });
-      if (!core && Object.keys(moves).length) {
+      const changes = {};
+      if (img) changes.img = img;
+      if (description || creature.wants || creature.hates || (!core && Object.keys(moves).length)) {
         const actor = await pack.getDocument(entry._id);
-        if (!Object.values(actor.system.moves ?? {}).some(act => Object.keys(act).length)) {
-          await actor.update({ "system.moves": moves });
+        const missing = ["wants", "hates"].filter(key => creature[key] && !actor.system[key]?.trim());
+        for (const key of missing) changes[`system.${key}`] = creature[key];
+        if (missing.length) updatedMotives++;
+        const previous = actor.getFlag(MODULE, "bookDescription");
+        const notes = actor.system.notes ?? "";
+        const canRefresh = typeof previous?.html === "string" && previous.html && notes.includes(previous.html);
+        if (description && ((!previous && !notes.includes("<h3>Book Description</h3>")) ||
+            (canRefresh && previous.html !== description))) {
+          changes["system.notes"] = canRefresh ? notes.replace(previous.html, () => description) : notes + description;
+          changes[`flags.${MODULE}.bookDescription`] = { version: 2, html: description };
+          updatedDescriptions++;
+        }
+        if (!core && Object.keys(moves).length && !Object.values(actor.system.moves ?? {}).some(act => Object.keys(act).length)) {
+          changes["system.moves"] = moves;
           updatedActions++;
         }
       }
+      if (Object.keys(changes).length) actorUpdates.push({ _id: entry._id, ...changes });
       continue;
     }
     if (!folders.has(folder)) {
@@ -431,7 +460,7 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
     actors.push({
       name, type: "npc", folder: folders.get(folder),
       ...(img ? { img } : {}),
-      flags: { [MODULE]: { creature: id } },
+      flags: { [MODULE]: { creature: id, ...(description ? { bookDescription: { version: 2, html: description } } : {}) } },
       system: {
         toughness: { value: toughness, max: toughness },
         footing: { value: footing, max: footing },
@@ -439,8 +468,8 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
         base_action_dice: dice === "three" ? 3 : dice === "two" ? 2 : 1,
         min_difficulty: Number(minimum) || 0,
         vibes: creature.vibes ?? "",
-        wants: "", hates: "",
-        notes: `${notes}<p>${readerLink(book.path, page, `${BOOKS[core ? "core" : "adventure"].title}, p. ${page - 2}`)}</p>${related}`
+        wants: creature.wants ?? "", hates: creature.hates ?? "",
+        notes: `${description}${notes}<p>${readerLink(book.path, page, `${BOOKS[core ? "core" : "adventure"].title}, p. ${page - 2}`)}</p>${related}`
       },
       items: Array.from(abilities, ([name, text]) => ({
         name, type: "ability", system: { rank: 1, page: `${core ? "DS" : "LH"}:${page - 2}`, ranks: { rank1: { rank: 1, text } } }
@@ -448,9 +477,9 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
     });
   }
   const operation = { pack: pack.collection };
-  if (imageUpdates.length) await pack.documentClass.updateDocuments(imageUpdates, operation);
+  if (actorUpdates.length) await pack.documentClass.updateDocuments(actorUpdates, operation);
   const added = actors.length ? (await pack.documentClass.createDocuments(actors, operation)).length : 0;
-  return { added, illustrated: imageUpdates.length, updatedActions };
+  return { added, illustrated: actorUpdates.filter(update => update.img).length, updatedActions, updatedMotives, updatedDescriptions };
 }
 
 async function createItems(book, key, items, artwork) {
@@ -497,29 +526,6 @@ async function createItems(book, key, items, artwork) {
 let importing = false;
 let importerWindow;
 
-async function formatImportedJournals(app) {
-  if (importing) return;
-  const status = app.element.querySelector(".doomsong-import-status");
-  const packs = ["doomsong-core-journals", ADVENTURE_JOURNALS]
-    .map(name => game.packs.get(`world.${name}`)).filter(pack => pack?.documentName === "JournalEntry");
-  if (!packs.length) {
-    status.textContent = "Import a journal compendium first.";
-    return;
-  }
-  importing = true;
-  try {
-    const { pages, journals, locked } = await formatJournalPacks(packs, MODULE, message => { status.textContent = message; });
-    const result = pages ? `Formatted ${pages} pages across ${journals} journals.` : "No journal pages needed formatting.";
-    status.textContent = locked.length ? `${result} Locked packs skipped: ${locked.join(", ")}.` : result;
-    ui.notifications.info(status.textContent);
-  } catch (error) {
-    console.error(MODULE, error);
-    status.textContent = error.message;
-    ui.notifications.error(error.message);
-  } finally {
-    importing = false;
-  }
-}
 
 function importerContent() {
   const content = document.createElement("div");
@@ -527,6 +533,13 @@ function importerContent() {
     `<option value="${key}">${book.title}</option>`).join("");
   const panels = Object.entries(BOOKS).map(([key, book]) => {
     const uploaded = source(key);
+    if (key === "adventure" && uploaded?.path !== LOCAL_ADVENTURE) {
+      return `<section data-import-book="${key}" hidden>
+        <label for="doomsong-import-${key}">${book.title} PDF</label>
+        <input id="doomsong-import-${key}" type="file" accept=".pdf,application/pdf" name="pdf">
+        <p class="hint">Stored privately in this GM browser.${uploaded?.path ? " Remove the old server copy from Foundry data storage." : ""}</p>
+      </section>`;
+    }
     if (!uploaded?.path) {
       return `<section data-import-book="${key}" hidden>
         <label for="doomsong-import-${key}">${book.title} PDF</label>
@@ -534,6 +547,7 @@ function importerContent() {
         <label for="doomsong-server-${key}">Or use a PDF already on the server</label>
         <input id="doomsong-server-${key}" name="serverPDF" type="text" placeholder="Foundry data path">
         <button type="button" data-browse-pdf>Browse server PDFs</button>
+        <p class="hint">Anyone with the core PDF’s Foundry file URL can open it. Show Players uses this file.</p>
       </section>`;
     }
     const chapters = uploaded.contents.map(chapter =>
@@ -561,6 +575,7 @@ function importerContent() {
         <label><input type="checkbox" name="adventureRelics" checked> Profane relics and warding items</label>
       </fieldset>`;
     return `<section data-import-book="${key}" hidden>
+      ${key === "adventure" ? '<label>Choose the adventure PDF again on this browser <input type="file" accept=".pdf,application/pdf" name="pdf"></label>' : ""}
       <fieldset class="doomsong-chapters"><legend>Chapter journals</legend>${chapters}
         <label><input type="checkbox" name="journalArtwork"> Include major illustrations in journal text</label>
       </fieldset>
@@ -578,6 +593,7 @@ async function importSelected(app) {
   if (importing) return;
   const key = app.selectedBook;
   const book = source(key);
+  const needsPDF = key === "adventure" ? book?.path !== LOCAL_ADVENTURE : !book?.path;
   const status = app.element.querySelector(".doomsong-import-status");
   const choice = app.element.querySelector('[name="book"]');
   const panel = app.element.querySelector(`[data-import-book="${key}"]`);
@@ -599,11 +615,11 @@ async function importSelected(app) {
     ["adventureAbilities", "adventure-abilities", readAdventureAbilities],
     ["adventureRelics", "adventure-relics", readRelics]
   ].filter(([name]) => panel.querySelector(`[name="${name}"]`)?.checked);
-  if (!book?.path && !file && !serverPath) {
+  if (needsPDF && !file && !serverPath) {
     status.textContent = `Select the ${BOOKS[key].title} PDF.`;
     return;
   }
-  if (book?.path && !selected.size && !itemPacks.length && !bestiary && !locationScenes && !locationPins &&
+  if (!needsPDF && !file && !selected.size && !itemPacks.length && !bestiary && !locationScenes && !locationPins &&
       !tables && !checks && !questTracker && !adventureActors && !adventureItems.length) {
     status.textContent = "Select at least one chapter or compendium.";
     return;
@@ -611,12 +627,12 @@ async function importSelected(app) {
   importing = true;
   choice.disabled = true;
   try {
-    if (!book?.path) {
+    if (needsPDF || (key === "adventure" && file)) {
       if (serverPath) {
         status.textContent = "Reading the PDF from the server…";
         await useServerBook(key, serverPath);
       } else {
-        status.textContent = "Reading the PDF and uploading it…";
+        status.textContent = key === "adventure" ? "Reading the private adventure PDF…" : "Reading the PDF and uploading it…";
         await uploadBook(key, file);
       }
       app.refreshContent();
@@ -625,53 +641,75 @@ async function importSelected(app) {
     }
 
     const counts = [];
-    await withPDF({ url: pdfURL(book.path).href, ...(adventureActors ? {
+    const failures = [];
+    const runPhase = async (label, work) => {
+      try {
+        await work();
+      } catch (error) {
+        console.error(MODULE, label, error);
+        failures.push(`${label} — ${error.message}`);
+      }
+    };
+    const url = key === "adventure" ? await privateAdventureURL() : pdfURL(book.path).href;
+    await withPDF({ url, ...(adventureActors ? {
       isOffscreenCanvasSupported: false, isImageDecoderSupported: false
     } : {}) }, async (pdf, pdfjs) => {
       const progress = message => { status.textContent = message; };
-      const locations = key === "adventure" && (locationScenes || locationPins || tables)
-        ? adventureLocations(book.contents) : null;
-      const extra = locations ? supplementalLocations(book.contents) : [];
+      let locations;
+      let sceneLocations = new Map();
+      if (key === "adventure" && (locationScenes || locationPins || tables)) await runPhase("Adventure map references", async () => {
+        const mapped = adventureLocations(book.contents);
+        sceneLocations = new Map([...mapped, ...supplementalLocations(book.contents).map(location => [location.page, location])]);
+        locations = mapped;
+      });
       const links = [];
       let importedTables;
-      if (locationPins) for (const location of locations.values()) selected.add(location.chapter);
-      if (selected.size) {
+      if (locationPins && locations) for (const location of locations.values()) selected.add(location.chapter);
+      if (selected.size) await runPhase("Chapter journals", async () => {
         const { added, textPages, illustrations } = await createJournals(key, book, selected, pdf, status, artChapters, pdfjs);
         counts.push(`${added} journals, ${textPages} text pages`);
         if (journalArtwork) counts.push(`${illustrations} inline journal illustrations`);
-      }
-      if (locationScenes) {
+      });
+      if (locationScenes && locations) await runPhase("Location scenes", async () => {
         const pack = await getPack("adventure-scenes");
-        const sceneLocations = new Map([...locations, ...extra.map(location => [location.page, location])]);
         const count = await createAdventureScenes(pdf, sceneLocations, pack, MODULE, `${storage()}/adventure-maps`, progress);
         counts.push(`${count} location scenes`);
-      }
-      if (tables) {
+      });
+      if (tables) await runPhase("Roll tables", async () => {
         const pack = await getPack(key === "core" ? "tables" : "adventure-tables");
         const parsed = key === "core" ? await readCoreTables(pdf, progress)
-          : await readAdventureTables(pdf, new Map([...locations, ...extra.map(location => [location.page, location])]), progress);
+          : await readAdventureTables(pdf, sceneLocations, progress);
         importedTables = await createBookTables(pack, parsed, MODULE, key, bookReference, progress);
         counts.push(`${importedTables.added} roll tables`);
         if (key === "core") await ensureCharacterMacro();
-      }
-      if (checks) counts.push(`${await createCheckReferences(pdf, book)} check reference journals`);
-      if (questTracker) counts.push(`${await createAdventureQuest(pdf, book)} quest tracker journals`);
-      if (adventureActors) {
+      });
+      if (checks) await runPhase("Check reference", async () => {
+        counts.push(`${await createCheckReferences(pdf, book)} check reference journals`);
+      });
+      if (questTracker) await runPhase("Quest tracker", async () => {
+        counts.push(`${await createAdventureQuest(pdf, book)} quest tracker journals`);
+      });
+      if (adventureActors) await runPhase("Adventure actors", async () => {
         progress("Reading adventure stat blocks…");
         const coreBook = source("core");
         const base = coreBook?.path ? await withPDF({ url: pdfURL(coreBook.path).href }, readBestiary) : [];
-        const { added, updatedActions } = await createMonsters(book, await readAdventureActors(pdf, pdfjs), undefined,
+        const creatures = await readCreatureMotives(pdf, ADVENTURE_MOTIVES, await readAdventureActors(pdf, pdfjs));
+        const { added, updatedActions, updatedMotives, updatedDescriptions } = await createMonsters(book, creatures, undefined,
           "adventure-actors", base);
         counts.push(`${added} adventure actors, ${updatedActions} existing actors given actions`);
-      }
+        if (updatedMotives) counts.push(`${updatedMotives} adventure actors given motives`);
+        if (updatedDescriptions) counts.push(`${updatedDescriptions} adventure actor descriptions added`);
+      });
       for (const [, packKey, read] of adventureItems) {
         const label = ADVENTURE_PACKS[packKey].label;
-        progress(`Reading ${label}…`);
-        const { added } = await createItems(book, packKey, await read(pdf));
-        counts.push(`${added} new in ${label}`);
+        await runPhase(label, async () => {
+          progress(`Reading ${label}…`);
+          const { added } = await createItems(book, packKey, await read(pdf));
+          counts.push(`${added} new in ${label}`);
+        });
       }
       const journalPack = game.packs.get(`world.${key === "core" ? "doomsong-core-journals" : ADVENTURE_JOURNALS}`);
-      if (journalPack && !journalPack.locked && (selected.size || tables || locationScenes)) {
+      if (journalPack && !journalPack.locked && (selected.size || tables || locationScenes)) await runPhase("Journal links", async () => {
         const tablePack = game.packs.get(`world.${key === "core" ? "doomsong-core-tables" : ADVENTURE_PACKS["adventure-tables"].name}`);
         if (importedTables) links.push(...importedTables.links);
         else if (tablePack) {
@@ -692,35 +730,42 @@ async function importSelected(app) {
           }
         }
         await addJournalReferences(journalPack, book, links);
-      }
-      if (locationPins) {
-        const scene = await ensureGMPlaguescapeScene(MODULE);
+      });
+      if (locationPins && locations) await runPhase("GM map pins", async () => {
         const journalPack = game.packs.get(`world.${ADVENTURE_JOURNALS}`);
+        if (!journalPack) throw new Error("Import the regional journals before creating map pins.");
+        const scene = await ensureGMPlaguescapeScene(MODULE);
         const scenePack = game.packs.get(`world.${ADVENTURE_SCENES}`);
         const tablePack = game.packs.get(`world.${ADVENTURE_PACKS["adventure-tables"].name}`);
         const count = await createAdventurePins(scene, locations, journalPack, scenePack, MODULE, progress, tablePack);
         counts.push(`${count} GM map pins`);
-      }
-      if (bestiary) {
+      });
+      if (bestiary) await runPhase("Core bestiary", async () => {
         status.textContent = "Reading the bestiary…";
-        const creatures = await readBestiary(pdf);
+        const creatures = await readCreatureMotives(pdf, CORE_MOTIVES, await readBestiary(pdf));
         const artwork = includeArtwork ? createBestiaryArtworkStore(pdf, `${storage()}/bestiary-art`) : undefined;
         status.textContent = artwork ? "Importing the bestiary and portraits…" : "Importing the bestiary…";
-        const { added, illustrated } = await createMonsters(book, creatures, artwork);
+        const { added, illustrated, updatedMotives, updatedDescriptions } = await createMonsters(book, creatures, artwork);
         counts.push(`${added} creatures${illustrated ? ` (${illustrated} existing creatures illustrated)` : ""}`);
-      }
+        if (updatedMotives) counts.push(`${updatedMotives} bestiary actors given motives`);
+        if (updatedDescriptions) counts.push(`${updatedDescriptions} bestiary descriptions added`);
+      });
       const artwork = includeArtwork && itemPacks.length
         ? createArtworkStore(pdf, `${storage()}/item-art`) : undefined;
       for (const key of itemPacks) {
-        status.textContent = `Importing ${ITEM_PACKS[key]}…`;
-        const items = await readItems(pdf, key);
-        const { added, illustrated } = await createItems(book, key, items, artwork);
-        counts.push(`${added} new in ${ITEM_PACKS[key]}${illustrated ? ` (${illustrated} existing items illustrated)` : ""}`);
+        await runPhase(ITEM_PACKS[key], async () => {
+          status.textContent = `Importing ${ITEM_PACKS[key]}…`;
+          const items = await readItems(pdf, key);
+          const { added, illustrated } = await createItems(book, key, items, artwork);
+          counts.push(`${added} new in ${ITEM_PACKS[key]}${illustrated ? ` (${illustrated} existing items illustrated)` : ""}`);
+        });
       }
-      if (key === "core" && (checks || itemPacks.includes("abilities"))) await linkFirebombReference();
+      if (key === "core" && (checks || itemPacks.includes("abilities"))) await runPhase("Firebomb reference link", linkFirebombReference);
     });
-    status.textContent = `Added ${counts.join(", ")}.`;
-    ui.notifications.info(status.textContent);
+    const added = counts.length ? `Import results · ${counts.join(", ")}.` : "";
+    status.textContent = [added, ...failures].filter(Boolean).join("\n");
+    if (failures.length) ui.notifications.warn(status.textContent);
+    else ui.notifications.info(status.textContent);
   } catch (error) {
     console.error(MODULE, error);
     status.textContent = error.message;
@@ -749,9 +794,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         { action: "import", label: "Import selected content", default: true,
           callback: (_event, _button, app) => importSelected(app) },
         { action: "read", label: "Open reader", callback: (_event, _button, app) =>
-          openBook(app.selectedBook).catch(error => ui.notifications.error(error.message)) },
-        { action: "format-journals", label: "Format journal compendiums",
-          callback: (_event, _button, app) => formatImportedJournals(app) }
+          openBook(app.selectedBook).catch(error => ui.notifications.error(error.message)) }
       ]
     });
     importerWindow = this;
@@ -779,6 +822,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       });
       input.addEventListener("input", () => this.selectBook(this.selectedBook));
     }
+    content.querySelector('[data-import-book="adventure"] [name="pdf"]')
+      .addEventListener("change", () => this.selectBook(this.selectedBook));
     this.selectBook(this.selectedBook);
   }
 
@@ -791,10 +836,14 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     for (const panel of this.element.querySelectorAll("[data-import-book]")) {
       panel.hidden = panel.dataset.importBook !== key;
     }
-    const uploaded = Boolean(source(key)?.path);
-    const serverPath = this.element.querySelector(`[data-import-book="${key}"] [name="serverPDF"]`)?.value.trim();
-    this.element.querySelector('button[data-action="import"]').textContent = uploaded ? "Import selected content" :
-      serverPath ? "Use server PDF" : "Upload PDF";
+    const stored = source(key)?.path;
+    const uploaded = key === "adventure" ? stored === LOCAL_ADVENTURE : Boolean(stored);
+    const panel = this.element.querySelector(`[data-import-book="${key}"]`);
+    const serverPath = panel.querySelector('[name="serverPDF"]')?.value.trim();
+    const localFile = panel.querySelector('[name="pdf"]')?.files.length;
+    this.element.querySelector('button[data-action="import"]').textContent =
+      key === "adventure" && (!uploaded || localFile) ? "Load private PDF" :
+        uploaded ? "Import selected content" : serverPath ? "Use server PDF" : "Upload PDF";
     this.element.querySelector('button[data-action="read"]').disabled = !uploaded;
     this.element.querySelector(".doomsong-import-status").textContent = "";
   }
@@ -838,20 +887,29 @@ Hooks.once("ready", () => {
     const anchor = event.target.closest?.("a[href]");
     if (!anchor || event.defaultPrevented || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    if (anchor.getAttribute("href") === "#doomsong-dark-omens") {
+    const href = anchor.getAttribute("href");
+    const adventure = source("adventure");
+    const legacyPath = adventure?.path && adventure.path !== LOCAL_ADVENTURE
+      ? adventure.path : `${storage()}/${BOOKS.adventure.file}`;
+    const privatePage = Number(href.match(/^#doomsong-adventure-page=(\d+)$/)?.[1]) ||
+      readerPage(anchor, legacyPath, BOOKS.adventure.pageCount);
+    if (privatePage) {
+      event.preventDefault();
+      event.stopPropagation();
+      openBook("adventure", privatePage).catch(error => ui.notifications.error(error.message));
+      return;
+    }
+    if (href === "#doomsong-dark-omens") {
       event.preventDefault();
       rollDarkOmens().catch(error => ui.notifications.error(error.message));
       return;
     }
-    for (const [key, definition] of Object.entries(BOOKS)) {
-      const book = source(key);
-      if (!book?.path) continue;
-      const page = readerPage(anchor, book.path, definition.pageCount);
-      if (!page) continue;
+    const core = source("core");
+    const page = core?.path && readerPage(anchor, core.path, BOOKS.core.pageCount);
+    if (page) {
       event.preventDefault();
       event.stopPropagation();
-      openBook(key, page).catch(error => ui.notifications.error(error.message));
-      break;
+      openBook("core", page).catch(error => ui.notifications.error(error.message));
     }
   }, true);
 });

@@ -6,7 +6,8 @@ export function pdfURL(path) {
 
 export function viewerURL(path, page = 1) {
   const route = foundry.utils.getRoute("/scripts/pdfjs/web/viewer.html");
-  return `${route}?file=${encodeURIComponent(pdfURL(path).pathname)}#page=${page}&zoom=page-width`;
+  const source = pdfURL(path);
+  return `${route}?file=${encodeURIComponent(source.protocol === "blob:" ? source.href : source.pathname)}#page=${page}&zoom=page-width`;
 }
 
 export function readerPage(anchor, path, pageCount) {

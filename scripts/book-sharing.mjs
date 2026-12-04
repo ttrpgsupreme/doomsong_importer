@@ -10,14 +10,14 @@ export function registerBookSharing(moduleId, openBook) {
     default: {},
     onChange: (request, _options, userId) => {
       if (!game.ready || game.user.isGM || !game.users.get(userId)?.isGM || !Array.isArray(request?.recipients) ||
-          !request.recipients.includes(game.user.id) || !Number.isSafeInteger(request.page)) return;
+          !request.recipients.includes(game.user.id) || request.book !== "core" || !Number.isSafeInteger(request.page)) return;
       openBook(request.book, request.page).catch(error => ui.notifications.error(error.message));
     }
   });
 }
 
 export async function showBookPage(moduleId, book, page) {
-  if (!game.user.isGM) return;
+  if (!game.user.isGM || book !== "core") return;
   const players = game.users.filter(user => user.active && !user.isGM);
   if (!players.length) {
     ui.notifications.warn("No players are connected.");

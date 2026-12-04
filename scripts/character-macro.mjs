@@ -9,7 +9,8 @@ const CORE = "world.doomsong-core-";
 
 async function findItems(names, pdfItems, book) {
   if (!names.size) return { items: [], missing: [] };
-  const packs = ["abilities", "occult", "equipment"].map(key => game.packs.get(CORE + key)).filter(Boolean);
+  const packs = ["abilities", "occult", "equipment"].map(key => game.packs.get(CORE + key))
+    .filter(pack => pack && pack.visible !== false);
   const indexes = await Promise.all(packs.map(pack => pack.getIndex()));
   const items = [], missing = [];
   for (const name of names) {
@@ -68,12 +69,13 @@ export async function rollDoomsongCharacter() {
     if (!character) throw new Error("No character survived the Life Paths. Run the macro again.");
     const { items, missing } = await findItems(new Set([...character.items, ...character.gear.keys()]), cached.items, book);
     for (const [name, quantity] of character.gear) {
-      const item = items.find(entry => entry.name.toLowerCase() === name.toLowerCase());
-      if (item && item.type === "gear") item.system.quantity = quantity;
-      if (!item) {
-        items.push({ name, type: "gear", system: { quantity } });
-        missing.splice(missing.indexOf(name), 1);
+      const item = items.find(entry => entry.type === "gear" && entry.name.toLowerCase() === name.toLowerCase());
+      const gear = item ?? { name, type: "gear", system: {} };
+      for (let copy = item ? 1 : 0; copy < quantity; copy++) {
+        items.push(foundry.utils.deepClone(gear));
       }
+      const unresolved = missing.indexOf(name);
+      if (unresolved >= 0) missing.splice(unresolved, 1);
     }
     for (const [name, { type, text, page }] of character.specialItems) {
       items.push({ name, type, system: type === "gear" ? { notes: `<p>${escapeHTML(text)}</p>${sourceNote(book, page)}` } : {
