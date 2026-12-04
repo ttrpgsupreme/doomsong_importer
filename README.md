@@ -81,3 +81,9 @@ Open **Roll Tables and Scenes** or **Roll Tables** in an imported chapter to fin
 ## Import the Calendar of Painyme artwork
 
 Open **Configure Settings → Module Settings → Painyme Calendar Artwork** and choose the 44-page *Calendar of Painyme* PDF. **Import artwork** adds a **Calendar of Painyme** journal with a **Calendar Wheel** image page to the **Doomsong Core Rulebook** compendium. Copy the journal into your world to share it using Foundry journal permissions.
+
+## Calendar at the table
+
+Enable **Configure Settings → Doomsong Importer → Enable the Painyme calendar**, reload, then click the calendar icon under **Token Controls** on the left. The calendar follows Foundry world time and shows the sign, season, and moon. Players can browse freely. GMs can advance time, align the date with an existing Painyme Simple Calendar, and create dated journal notes. Share individual notes through their Foundry ownership settings.
+
+Run **Painyme Calendar Artwork** with your Calendar of Painyme PDF to add the illustrated wheel and the 80 daily readings to the core journal compendium. The calendar displays readings for users with observer access to that pack. The clock and moon display work without a PDF.

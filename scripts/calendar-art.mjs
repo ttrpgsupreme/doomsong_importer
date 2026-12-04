@@ -1,3 +1,4 @@
+import { readCalendarDays } from "./calendar-days.mjs";
 import { withPDF } from "./pdf-source.mjs";
 
 export async function calendarArtworkPage(pdf) {
@@ -59,11 +60,19 @@ export function registerCalendarArtworkImporter(moduleId, storage, getJournalPac
             importing = true;
             try {
               status.textContent = "Reading the calendar artwork…";
-              const image = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, renderWheel);
+              const { image, days } = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, async pdf => ({
+                image: await renderWheel(pdf), days: await readCalendarDays(pdf)
+              }));
               const pack = await getJournalPack();
-              const index = await pack.getIndex({ fields: [`flags.${moduleId}.calendarArtwork`] });
+              const index = await pack.getIndex({ fields: [`flags.${moduleId}.calendarArtwork`, `flags.${moduleId}.calendarDays`] });
+              if (!index.some(entry => entry.flags?.[moduleId]?.calendarDays)) {
+                await pack.documentClass.create({
+                  name: "Calendar of Painyme · Daily readings", pages: days,
+                  flags: { [moduleId]: { calendarDays: true } }
+                }, { pack: pack.collection });
+              }
               if (index.some(entry => entry.flags?.[moduleId]?.calendarArtwork)) {
-                status.textContent = "The calendar artwork journal already exists.";
+                status.textContent = "Calendar daily readings and wheel are available.";
                 return;
               }
               const directory = storage();
@@ -79,7 +88,7 @@ export function registerCalendarArtworkImporter(moduleId, storage, getJournalPac
                 flags: { [moduleId]: { calendarArtwork: true } },
                 pages: [{ name: "Calendar Wheel", type: "image", src: uploaded.path }]
               }, { pack: pack.collection });
-              status.textContent = "Added Calendar of Painyme to the Doomsong Core Rulebook compendium.";
+              status.textContent = "Added calendar daily readings and wheel to the core journal compendium.";
               ui.notifications.info(status.textContent);
             } catch (error) {
               status.textContent = error.message;
