@@ -1,3 +1,15 @@
+export const SUPPLEMENTAL_MAPS = {
+  52: ["The Crossroads", "The Crossroads", [31, 60, 181, 177]],
+  208: ["Abscesses", "The Bultchways", [31, 68, 181, 271]],
+  210: ["Eotricha’s Perch", "The Bultchways", [31, 63, 181, 175]],
+  212: ["Hispid Hatchery", "The Bultchways", [31, 61, 181, 165]],
+  214: ["Rot’s Womb", "The Bultchways", [31, 63, 181, 150]],
+  216: ["Shrine of the Doll", "The Bultchways", [31, 53, 181, 155]],
+  218: ["Zanvurm’s Lair", "The Bultchways", [31, 63, 181, 169]],
+  224: ["The Leech Market — Camped", "The Leech Market", [23, 65, 191, 133]],
+  226: ["The Leech Market — Open for Business", "The Leech Market", [23, 64, 191, 132]]
+};
+
 // Positions are measured on the 1200 × 848 printed Plaguescape overview.
 // The key is the first adventure PDF page for the location. Later floors or
 // areas of that location share its pin, even when indexed under another region.

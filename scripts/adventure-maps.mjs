@@ -1,4 +1,4 @@
-import { ADVENTURE_MAPS, PLAGUESCAPE_PINS } from "./adventure-map-layout.mjs";
+import { ADVENTURE_MAPS, PLAGUESCAPE_PINS, SUPPLEMENTAL_MAPS } from "./adventure-map-layout.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { gridlessScene, openSceneAssetStore, renderSceneImages } from "./scene-assets.mjs";
 
@@ -27,6 +27,14 @@ export function adventureMapGeometry(rectangle) {
   };
 }
 
+export function supplementalLocations(contents) {
+  return Object.entries(SUPPLEMENTAL_MAPS).map(([number, [title, region, rectangle]]) => {
+    const page = Number(number);
+    const chapter = contents.findLast(section => section.page <= page);
+    return { title, region, page, rectangle, chapter: chapter.page };
+  });
+}
+
 export async function createAdventureScenes(pdf, locations, pack, moduleId, directory, progress) {
   const entries = await pack.getIndex({ fields: [`flags.${moduleId}.adventureScene`] });
   const existing = new Set(entries.map(entry => entry.flags?.[moduleId]?.adventureScene));
@@ -38,7 +46,7 @@ export async function createAdventureScenes(pdf, locations, pack, moduleId, dire
 
   for (const [index, location] of pending.entries()) {
     progress(`Preparing map ${index + 1} of ${pending.length} · ${location.title}`);
-    const geometry = adventureMapGeometry(ADVENTURE_MAPS[location.page]);
+    const geometry = adventureMapGeometry(location.rectangle ?? ADVENTURE_MAPS[location.page]);
     const asset = await save(`location-${location.page}`, async () => {
       const page = await pdf.getPage(location.page);
       const unscaled = page.getViewport({ scale: 1 });
@@ -92,12 +100,26 @@ async function adventureSceneLinks(pack, moduleId) {
   return links;
 }
 
-function referencePages(numbers, journals, scenes, moduleId) {
+async function adventureTableLinks(pack, moduleId) {
+  const links = new Map();
+  if (!pack) return links;
+  const entries = await pack.getIndex({ fields: [`flags.${moduleId}.pdfTable`, `flags.${moduleId}.sourcePage`] });
+  for (const entry of entries.values()) {
+    const source = entry.flags?.[moduleId];
+    if (!source?.pdfTable || !source.sourcePage) continue;
+    if (!links.has(source.sourcePage)) links.set(source.sourcePage, []);
+    links.get(source.sourcePage).push({ uuid: pack.getUuid(entry._id), name: entry.name });
+  }
+  return links;
+}
+
+function referencePages(numbers, journals, scenes, tables, moduleId) {
   const pages = [];
   const sceneLinks = numbers.flatMap(page => scenes.has(page) ? [scenes.get(page)] : []);
   for (const [kind, name, links] of [
     ["journal", "Adventure journal", numbers.map(page => journals.get(page))],
-    ["scene", "Location scenes", sceneLinks]
+    ["scene", "Location scenes", sceneLinks],
+    ["table", "Location roll tables", numbers.flatMap(page => tables.get(page + 1) ?? [])]
   ]) {
     if (!links.length) continue;
     const content = uuidList(links);
@@ -128,12 +150,13 @@ async function updateReferencePages(reference, pages, moduleId) {
   if (changed.length) await reference.updateEmbeddedDocuments("JournalEntryPage", changed);
 }
 
-export async function createAdventurePins(scene, locations, journalPack, scenePack, moduleId, progress) {
+export async function createAdventurePins(scene, locations, journalPack, scenePack, moduleId, progress, tablePack) {
   if (scene.getFlag(moduleId, "plaguescape")?.role !== "gm") {
     throw new Error("Select the GM Plaguescape scene for the adventure pins.");
   }
   const journals = await adventureJournalLinks(journalPack, moduleId, locations);
   const scenes = await adventureSceneLinks(scenePack, moduleId);
+  const tables = await adventureTableLinks(tablePack, moduleId);
   // Native Foundry Note documents take world journal IDs, so a private
   // world journal links each pin to its compendium text and scene entries.
   const folder = game.folders.find(item => item.type === "JournalEntry" && item.getFlag(moduleId, "adventurePinFolder")) ??
@@ -150,7 +173,7 @@ export async function createAdventurePins(scene, locations, journalPack, scenePa
     const name = location.title.split(" — ")[0];
     progress(`Preparing GM map pin · ${name}`);
     const numbers = [number, ...related];
-    const pages = referencePages(numbers, journals, scenes, moduleId);
+    const pages = referencePages(numbers, journals, scenes, tables, moduleId);
     let reference = references.get(number);
     if (reference) {
       await updateReferencePages(reference, pages, moduleId);

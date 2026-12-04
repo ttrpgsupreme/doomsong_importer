@@ -12,7 +12,7 @@ export async function withPDF(options, read) {
     iccUrl: `${route}/web/iccs/`
   });
   try {
-    return await read(await task.promise);
+    return await read(await task.promise, pdfjs);
   } finally {
     await task.destroy();
   }

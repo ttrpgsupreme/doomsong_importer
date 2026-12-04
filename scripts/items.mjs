@@ -202,3 +202,25 @@ export async function readItems(pdf, pack) {
   }
   return items;
 }
+
+export async function readAdventureAbilities(pdf) {
+  const result = [];
+  for (let page = 36; page <= 41; page++) {
+    const runs = await pageRuns(pdf, page);
+    const headings = runs.filter(run => run.height >= 19 && run.height < 22);
+    for (const heading of headings) {
+      const left = heading.x < 247 ? 52 : 245;
+      const right = left === 52 ? 245 : 440;
+      const next = Math.max(45, ...headings.filter(run => run.x >= left && run.x < right && run.y < heading.y - 4)
+        .map(run => run.y));
+      const body = runs.filter(run => run.x >= left && run.x < right && run.y < heading.y - 8 && run.y > next + 3 &&
+        run.height >= 5 && run.height < 14);
+      const name = plain(heading.text).replace("M isenmeist", "Misenmeist")
+        .replace("M ummer", "Mummer").replace("Gif t", "Gift").replace("craf ter", "crafter");
+      const item = ability(name, page, body, "Adventure Abilities");
+      item.system.page = `LH:${page - 2}`;
+      if (item.system.ranks.rank1.text) result.push(item);
+    }
+  }
+  return result;
+}

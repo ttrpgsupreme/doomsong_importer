@@ -1,6 +1,10 @@
 # Doomsong Importer
 
-A Foundry VTT v14+ module for the Doomsong system. It imports the core rulebook, *Lord Have Mercy Upon Us*, and the Map of the Plaguescape from GM-supplied PDFs.
+> [!IMPORTANT]
+> ## AI disclosure
+> OpenAI Codex assisted with writing and testing this module and drafting its documentation. The importer uses PDF.js and code written for the books’ layouts to extract content from PDFs supplied by the GM. It runs without an AI service. The release bundles no book PDFs, passages, or artwork. Extracted content is saved in your Foundry world.
+
+A Foundry VTT v14+ module for the Doomsong system. It imports content from the core rulebook, *Lord Have Mercy Upon Us*, the Map of the Plaguescape, and the illustrated Calendar of Painyme wheel.
 
 ## Install
 
@@ -10,13 +14,17 @@ In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [re
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
 2. Go to **Configure Settings → Module Settings → Doomsong Core Import** and click **Open Importer**. Select your core rulebook PDF and click **Upload PDF**.
-3. Select chapters, the bestiary, or item compendiums, then click **Import selected content**. Find the packs under **Compendium Packs → Doomsong Core**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
+3. Select the chapters and compendiums you want, then click **Import selected content**. Find the packs under **Compendium Packs → Doomsong Core**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
 
 The importer stores uploaded PDFs in the world's data folder. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Closing with the window's **×** minimizes it for quick reopening. Use **Pop out** to open the current page in a separate browser window.
 
 As GM, click **Show Players** in the floating reader and choose one connected player or **All connected players**. Foundry opens the same uploaded book on the current page for those players. They can then navigate the PDF in their reader.
 
 The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.
+
+Select **Include published page images for selected chapters** in either importer to add image pages containing the original typography, illustrations, tables, and symbols. Look for **Published Layout** pages in the chapter journal’s sidebar. Editable text pages stay available for search and GM notes. Images are rendered and saved to your world as WebP files. Importing an entire book this way takes longer than importing text alone.
+
+**Life Path and occult vow roll tables** imports Origin, the heresy zodiacs, numbered branches, and occult vows as native RollTables. Results link to the next table where the source identifies it, or to the relevant PDF page. Use the printed rules for choices, Doomcoin branches, and tracking unique results. **Check and damage reference journal** adds editable lookups for Special Checks, Damage, Example Effects, and the Phlegethary firebomb. The Phlegethary ability links to that lookup when both are imported.
 
 Click **Format journal compendiums** in either book importer to tidy HTML journal pages already in the core and adventure packs. It makes source-page links easier to spot, emphasizes entries such as ability levels, and turns recognizable roll results into tables. It preserves existing text and links and can be run again safely.
 
@@ -42,7 +50,18 @@ Item notes link back to the source page. The artwork option also crops item illu
 
 Adventure journals contain editable source text and links back to the PDF. The regional journals include separate pages for locations and store their published grid references.
 
-With **Create the location scene compendium** checked, the importer crops 61 maps from your adventure PDF and preserves their printed numbered markers. Scenes are gridless and grouped by region. With **Add location pins to the GM Plaguescape map** checked, the importer adds 49 pins. Each pin opens a private world journal that links to the location's text and any imported floor or area scenes. The pin option imports the regional journals it needs. Reruns restore missing entries and preserve existing scene and pin edits.
+With **Create the location scene compendium** checked, the importer crops 70 maps from your adventure PDF, including the Crossroads, the Bultchways, and both Leech Market layouts. Scenes are gridless and grouped by region. With **Add location pins to the GM Plaguescape map** checked, the importer adds 49 pins. Each pin opens a private world journal with links to location text, area scenes, and available roll tables. The pin option imports the regional journals it needs. Reruns restore missing entries and preserve existing scene and pin edits.
+
+| Adventure compendium | Contents |
+| --- | --- |
+| **Adventure Roll Tables** | 141 tables covering opening sessions, regional and location encounters, loot, Dark Omens, cures, weather, visitors, Bultchways passages and exits, and location events such as the Mad Baker’s activity and mood. Tables with ambiguous printed ranges remain in the source journals. |
+| **Important Characters and Denizens** | 63 NPCs with toughness, footing, traits, passive abilities, and actions under their printed Acts where the chart can be decoded. Conditional actions such as Father Plague’s totem variants carry a label. Upload the core book to resolve shared action blocks. Rerunning the importer fills empty action lists on existing compendium NPCs. Source links open the illustrated charts. |
+| **Adventure Abilities** | 20 abilities with editable levels. |
+| **Profane Relics and Warding Items** | 20 gear entries covering the named portable relics, blessing stones, and warding items. |
+
+Open **Roll Tables and Scenes** or **Roll Tables** in an imported chapter to find its compendium links. In the chapter containing Dark Omens, use **Roll Dark Omens** to whisper a result to the GM. The world tracks previous omens and advances to the next table when a result repeats.
+
+**Quest and Totem Tracker** imports 22 printed objectives across three editable journal pages. Update the status and notes columns during play. The totem page links to the location and cleansing rules.
 
 ## Import the Map of the Plaguescape
 
@@ -51,4 +70,6 @@ With **Create the location scene compendium** checked, the importer crops 61 map
 
 **The Plaguescape** appears in player navigation. **The Plaguescape (GM)** stays hidden from player navigation and receives the adventure pins. Both are gridless world scenes and share one WebP background with the labels printed on the map. The importer leaves the active scene alone. Run it again to restore a missing scene without overwriting the other scene's edits.
 
-The module ships without PDFs or book artwork. Imports read your local PDFs and store the generated assets in your Foundry world.
+## Import the Calendar of Painyme artwork
+
+Open **Configure Settings → Module Settings → Painyme Calendar Artwork** and choose the 44-page *Calendar of Painyme* PDF. **Import artwork** adds a **Calendar of Painyme** journal with a **Calendar Wheel** image page to the **Doomsong Core Rulebook** compendium. Copy the journal into your world to share it using Foundry journal permissions.

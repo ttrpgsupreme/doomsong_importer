@@ -18,11 +18,15 @@ export function journalSections(chapter, end) {
   return ordered.map(([start, data], index) => ({ ...data, start, end: ordered[index + 1]?.[0] ?? end }));
 }
 
-export function pageTextHTML(content, number, width) {
-  const runs = textRuns(content).filter(run => {
+export function pageTextHTML(content, number, width, legacy = false, checkColumns = false) {
+  const runs = textRuns(content).filter((run, index, all) => {
     const pageNumber = /^\d+$/.test(run.text) && Number(run.text) === number - 2;
     const outerMargin = run.x < width * 0.07 || run.x > width * 0.91;
-    return run.y > 33 && !(pageNumber && outerMargin);
+    if (run.y <= 33 || (pageNumber && outerMargin)) return false;
+    if (legacy) return true;
+    if (outerMargin && /^-{3,}$/.test(run.text)) return false;
+    return !all.slice(Math.max(0, index - 18), index).some(previous => previous.text === run.text &&
+      Math.abs(previous.x - run.x) < 0.55 && Math.abs(previous.y - run.y) < 0.55);
   });
 
   // A decorative drop cap can be drawn after the rest of its heading.
@@ -42,7 +46,14 @@ export function pageTextHTML(content, number, width) {
     if (text) blocks.push(`<p>${escapeHTML(text)}</p>`);
     paragraph = [];
   }
-  for (const line of joinRuns(runs)) {
+  // Example Effects prints independent lookup cards in two columns. Some
+  // right-hand cards precede the left-hand ones in the PDF drawing order.
+  const opening = number === 294 ? 510 : Infinity;
+  const flows = !legacy && checkColumns
+    ? [runs.filter(run => run.y > opening), runs.filter(run => run.y <= opening && run.x < 244),
+      runs.filter(run => run.y <= opening && run.x >= 244)]
+    : [runs];
+  for (const line of flows.flatMap(joinRuns)) {
     const text = cleanText(line.text);
     if (!text) continue;
     if (line.height >= 14 && text.length > 1 && !/^\d+$/.test(text)) {
@@ -59,13 +70,14 @@ export function pageTextHTML(content, number, width) {
   return blocks.join("");
 }
 
-export async function readJournalSection(pdf, section, pageLink, firstNumberedPage = 6) {
+export async function readJournalSection(pdf, section, pageLink, firstNumberedPage = 6, legacy = false) {
   const chunks = [];
   for (let number = section.start; number < section.end; number++) {
     const page = await pdf.getPage(number);
     try {
       const width = page.getViewport({ scale: 1 }).width;
-      const html = pageTextHTML(await page.getTextContent(), number, width);
+      const checkColumns = firstNumberedPage === 6 && number >= 294 && number <= 297;
+      const html = pageTextHTML(await page.getTextContent(), number, width, legacy, checkColumns);
       if (!html) continue;
       const label = number < firstNumberedPage ? `PDF page ${number}` : `Page ${number - 2}`;
       chunks.push(`<h3>${pageLink(number, label)}</h3>${html}`);

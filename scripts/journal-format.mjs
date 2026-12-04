@@ -153,6 +153,7 @@ export async function formatJournalPacks(packs, moduleId, progress) {
       const updates = [];
       for (const page of journal?.pages ?? []) {
         if (page.type !== "text" || page.text.format !== CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML) continue;
+        if (page.getFlag(moduleId, "bookReferences")) continue;
         const grid = page.getFlag(moduleId, "plaguescapeLocation")?.grid;
         const content = formatJournalHTML(page.text.content, { grid });
         if (content !== page.text.content) updates.push({ _id: page.id, "text.content": content });

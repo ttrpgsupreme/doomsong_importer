@@ -24,6 +24,21 @@ function encodeWebP(canvas) {
   }, "image/webp", 0.94));
 }
 
+export async function renderJournalPageImage(page) {
+  const { width, height } = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: 1600 / Math.max(width, height) });
+  const canvas = document.createElement("canvas");
+  try {
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport }).promise;
+    return await encodeWebP(canvas);
+  } finally {
+    canvas.width = canvas.height = 0;
+    page.cleanup();
+  }
+}
+
 export async function renderSceneImages(page, viewport, geometry = {}) {
   const { width = Math.round(viewport.width), height = Math.round(viewport.height), x = 0, y = 0 } = geometry;
   const canvas = document.createElement("canvas");
@@ -49,7 +64,7 @@ export async function renderSceneImages(page, viewport, geometry = {}) {
   }
 }
 
-export async function openSceneAssetStore(directory) {
+export async function openWebPStore(directory) {
   const picker = foundry.applications.apps.FilePicker;
   try {
     await picker.createDirectory("data", directory);
@@ -67,11 +82,18 @@ export async function openSceneAssetStore(directory) {
     saved.set(name, response.path);
     return response.path;
   }
-
   return async (stem, render) => {
-    const names = [`${stem}.webp`, `${stem}-thumb.webp`];
-    if (names.every(name => saved.has(name))) return { src: saved.get(names[0]), thumb: saved.get(names[1]) };
-    const { image, thumb } = await render();
-    return { src: await save(names[0], image), thumb: await save(names[1], thumb) };
+    const name = `${stem}.webp`;
+    return saved.get(name) ?? save(name, await render());
+  };
+}
+
+export async function openSceneAssetStore(directory) {
+  const save = await openWebPStore(directory);
+  return async (stem, render) => {
+    let rendered;
+    const assets = () => rendered ??= render();
+    return { src: await save(stem, async () => (await assets()).image),
+      thumb: await save(`${stem}-thumb`, async () => (await assets()).thumb) };
   };
 }
