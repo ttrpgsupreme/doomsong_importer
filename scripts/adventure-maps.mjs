@@ -4,6 +4,38 @@ import { gridlessScene, openSceneAssetStore, renderSceneImages } from "./scene-a
 
 export const ADVENTURE_JOURNALS = "doomsong-lord-have-mercy-journals";
 export const ADVENTURE_SCENES = "doomsong-lord-have-mercy-scenes";
+const locationSceneLabel = "Open location scene";
+const openingScenes = new Map();
+
+async function viewLocationScene(uuid, id) {
+  let scene = game.scenes.find(entry => entry._stats?.compendiumSource === uuid);
+  if (!scene) {
+    const pack = game.packs.get(`world.${ADVENTURE_SCENES}`);
+    const source = await pack?.getDocument(id);
+    if (!source) throw new Error("This location scene is missing. Restore it in the adventure scene compendium.");
+    scene = await game.scenes.importDocument(source, { keepId: false, clearFolder: true, renderSheet: false });
+  }
+  await scene.view();
+}
+
+export function handleLocationSceneLink(event) {
+  if (!game.user.isGM) return false;
+  const link = event.target.closest?.("a.content-link[data-uuid]");
+  if (link?.textContent.trim() !== locationSceneLabel) return false;
+  const { uuid } = link.dataset;
+  const prefix = `Compendium.world.${ADVENTURE_SCENES}.Scene.`;
+  if (!uuid.startsWith(prefix)) return false;
+
+  event.preventDefault();
+  event.stopPropagation();
+  if (!openingScenes.has(uuid)) {
+    const opening = viewLocationScene(uuid, uuid.slice(prefix.length))
+      .catch(error => ui.notifications.error(error.message))
+      .finally(() => openingScenes.delete(uuid));
+    openingScenes.set(uuid, opening);
+  }
+  return true;
+}
 
 export function adventureLocations(contents) {
   const locations = new Map(contents.flatMap(chapter => chapter.sections.filter(section => section.grid)
@@ -133,10 +165,10 @@ function referencePages(numbers, locations, journals, scenes, tables, moduleId) 
     const localTables = (tables.get(number + 1) ?? [])
       .filter(table => table.id === `encounter-${number + 1}` || table.id === `visitors-${number + 1}`);
     const links = [{ ...journal, name: "Full location journal" },
-      ...(scenes.has(number) ? [{ ...scenes.get(number), name: "Open location scene" }] : []), ...localTables ];
+      ...(scenes.has(number) ? [{ ...scenes.get(number), name: locationSceneLabel }] : []), ...localTables ];
     return `<section><h2>${escapeHTML(location.title)}</h2>` +
       `<p><strong>${escapeHTML(location.region)} · Grid ${escapeHTML(location.grid)} · Book p. ${number - 2}</strong></p>` +
-      uuidList(links) + journal.excerpt + "</section>";
+      uuidList(links) + `<p>@DoomsongLocation[${numbers[0]},${number},${localTables.some(t => t.id.startsWith("encounter-")) ? 1 : 0}]</p>` + journal.excerpt + "</section>";
   }).join("");
   const normalize = name => name.replaceAll("’", "'").toLowerCase();
   const region = normalize(locations.get(numbers[0]).region);

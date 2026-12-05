@@ -1,7 +1,8 @@
+import { registerLocationActions } from "./play-actions.mjs";
 import { splitJournalSections } from "./journal-navigation.mjs";
 import {
   ADVENTURE_JOURNALS, ADVENTURE_SCENES, adventureLocations, createAdventurePins, createAdventureScenes,
-  supplementalLocations
+  handleLocationSceneLink, supplementalLocations
 } from "./adventure-maps.mjs";
 import { readAdventureActors, readAdventureQuest, readRelics } from "./adventure-content.mjs";
 import { ADVENTURE_MOTIVES, CORE_MOTIVES, readCreatureMotives } from "./creature-motives.mjs";
@@ -1057,6 +1058,7 @@ Hooks.once("init", () => {
   }
   game.settings.register(MODULE, "darkOmensHistory", { scope: "world", config: false, type: Object, default: { drawn: [] } });
   registerBookSharing(MODULE, openBook);
+  registerLocationActions();
   registerPlaguescapeImporter(MODULE, storage);
   registerCalendarArtworkImporter(MODULE, storage, () => getPack("painyme-journals"), () => getPack("painyme-weather"));
   for (const [setting, key, type] of [
@@ -1080,9 +1082,11 @@ Hooks.once("ready", () => {
     ui.notifications.warn(`Could not organize Doomsong Core compendiums. ${error.message}`);
   });
   document.addEventListener("click", event => {
-    const anchor = event.target.closest?.("a[href]");
-    if (!anchor || event.defaultPrevented || event.button !== 0 ||
+    if (event.defaultPrevented || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (handleLocationSceneLink(event)) return;
+    const anchor = event.target.closest?.("a[href]");
+    if (!anchor) return;
     const href = anchor.getAttribute("href");
     const adventure = source("adventure");
     const legacyPath = adventure?.path && adventure.path !== LOCAL_ADVENTURE

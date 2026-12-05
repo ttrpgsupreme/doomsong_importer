@@ -22,7 +22,7 @@ The importer stores the core PDF as a file in the world's data folder. Anyone wh
 
 If your host aborts a core upload, put the PDF in Foundry’s data storage through your host’s file manager. In the core importer, choose **Browse server PDFs** or paste the Foundry data path, then click **Use server PDF**. The importer validates the book and reads it in place.
 
-As GM, click **Show Players** in the floating reader and choose one connected player or **All connected players**. Foundry opens the same uploaded book on the current page for those players. They can then navigate the PDF in their reader.
+As GM, choose **Show this page only** in the floating reader to send an image of the current page to one player or all connected players. The image window contains just that page. In the core reader, **Open book for players** opens the navigable core PDF at the current page.
 
 The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.
 
@@ -94,6 +94,8 @@ Run **Painyme Calendar Import** with your Calendar of Painyme PDF to add the ill
 
 ### Session logs and GM location briefs
 
-**Open session log** opens or creates one private journal per Painyme date in the world’s **Session Log** folder. The journal starts with sections for party and location, events, discoveries, and next steps. **Roll weather** and **Roll event** post to chat and add individual results to the selected date’s journal. Event tables come from world RollTables the GM owns and imported adventure event tables.
+**Open session log** opens or creates one private journal per Painyme date in the world’s **Session Log** folder. The journal starts with sections for party and location, events, discoveries, and next steps. **Roll weather** posts to chat and records the weather for the selected date. It stays active on subsequent dates until the GM ends it or rolls new weather. **Continue weather** records that it lasted another day. The GM interprets any ending condition in the result. **Roll event privately** sends the roll to GM chat and logs it. Use **Reveal** to share the latest event result with players while the calendar is open. Event tables come from world RollTables the GM owns and imported adventure event tables.
 
 Rerun **Add location pins to the GM Plaguescape map** to give existing importer pins a **Location Brief**. The brief includes the region and grid reference, an excerpt of the location journal, links to the scene and local tables, and a separate **GM Notes** page. Existing pin positions, custom page targets, and edited notes are preserved.
+
+In a GM map pin’s location brief, **Open location scene** opens the map on the GM’s canvas. It imports the scene from the adventure compendium on first use and reopens the world copy on later clicks. **Record visit** links the location to today’s Session Log. **Last visited** returns to the most recent dated entry for that location. Where the location has a linked encounter table, **Roll local encounter** rolls privately and lets the GM record the result or record and reveal it. Refresh existing pin briefs by rerunning the GM pin setup.

@@ -1,3 +1,5 @@
+import { showPageImage } from "./book-sharing.mjs";
+
 export function pdfURL(path) {
   const source = new URL(URL.canParse(path) ? path : foundry.utils.getRoute(path), document.baseURI);
   if (source.origin !== location.origin) throw new Error("The book must be stored on this Foundry server.");
@@ -59,7 +61,11 @@ export async function openReader(path, page = 1, { title = "Doomsong", showPlaye
     position: { width: 1000, height: 800 },
     content: '<div class="doomsong-reader-host"></div>',
     buttons: [
-      ...(showPlayers ? [{ action: "show-players", label: "Show Players", callback: () => showPlayers(currentPage()) }] : []),
+      ...(game.user.isGM ? [{ action: "show-page", label: "Show this page only", callback: () => {
+        const viewer = dialog.element.querySelector("iframe")?.contentWindow?.PDFViewerApplication;
+        return showPageImage(viewer?.pdfDocument, currentPage(), title).catch(error => ui.notifications.error(error.message));
+      } }] : []),
+      ...(showPlayers ? [{ action: "show-players", label: "Open book for players", callback: () => showPlayers(currentPage()) }] : []),
       { action: "popout", label: "Pop out", callback: () => {
         const popup = window.open(viewerURL(path, currentPage()), "doomsong-pdf-reader", "popup,width=1100,height=850");
         if (popup) popup.focus();

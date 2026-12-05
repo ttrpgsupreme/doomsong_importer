@@ -1,4 +1,5 @@
-import { sessionLog } from "./painyme-session-log.mjs";
+import { revealResult } from "./play-actions.mjs";
+import { latestRecord, resultText, sessionLog } from "./painyme-session-log.mjs";
 import {
     dateToDay, dayLabel, daysPerWeek, defaultOffset, moonForDay,
     seasonForWeek, secondsPerDay, timestampToDate, weekdays, weeks
@@ -54,6 +55,12 @@ function calendarReading(page) {
     return doc.body.innerHTML;
 }
 
+function activeWeather(day) {
+    const change = latestRecord(day, record => record.kind === "Weather" || record.kind === "Weather ended");
+    if (!change || change.record.kind === "Weather ended") return null;
+    return { text: change.record.text, since: dayLabel(change.day), day: change.day };
+}
+
 function calendarWindow() {
     return foundry.applications.instances.get(windowId);
 }
@@ -93,6 +100,17 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
             rollEvent(_event, target) {
                 const select = target.closest(".painyme-navigation")?.querySelector("select");
                 if (select?.value) return this.rollToLog("Event", () => fromUuid(select.value));
+            },
+            continueWeather() { return this.changeWeather(false); },
+            endWeather() { return this.changeWeather(true); },
+            async revealEvent() {
+                if (!game.user.isGM || this.revealing || !this.privateEvent) return;
+                this.revealing = true;
+                try {
+                    await revealResult(this.privateEvent);
+                    this.privateEvent = null;
+                    await this.render();
+                } finally { this.revealing = false; }
             },
             createNote() { return this.createNote(); },
             openNote(_event, target) {
@@ -150,6 +168,8 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
             bookText: calendarReading(bookPage),
             weeklyText: calendarReading(weeklyPage),
             weekNumber: date.month,
+            activeWeather: game.user.isGM ? activeWeather(index) : null,
+            revealable: game.user.isGM && this.privateEvent?.day === index,
             hasWeather: Boolean(await weatherForWeek(date.month)),
             eventTables: game.user.isGM ? await eventTables() : [],
             notes: game.journal.filter(note => note.visible && note.getFlag(system, noteFlag) === index)
@@ -213,9 +233,12 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         try {
             const table = await resolveTable();
             if (table?.documentName !== "RollTable") return;
-            drawn = await table.draw();
+            drawn = await table.draw({ messageMode: kind === "Event" ? "gm" : "public" });
             if (drawn?.results?.length) {
-                await sessionLog(day, { kind, table, results: drawn.results, total: drawn.roll?.total });
+                const text = drawn.results.map(resultText).join(" · ");
+                if (kind === "Event") this.privateEvent = { day, text };
+                await sessionLog(day, { kind, table, results: drawn.results, total: drawn.roll?.total,
+                    context: kind === "Weather" ? { text } : {} });
                 if (this.rendered) await this.render();
             }
         } catch (error) {
@@ -223,6 +246,19 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         } finally {
             this.rolling = false;
         }
+    }
+
+    async changeWeather(end) {
+        if (!game.user.isGM || this.rolling) return;
+        const day = this.selectedDay ?? currentDate().index;
+        const weather = activeWeather(day);
+        if (!weather) return;
+        this.rolling = true;
+        try {
+            await sessionLog(day, { kind: end ? "Weather ended" : "Weather continued", label: weather.text });
+            await this.render();
+        } catch (error) { ui.notifications.error(error.message); }
+        finally { this.rolling = false; }
     }
 
     async createNote() {

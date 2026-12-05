@@ -26,13 +26,19 @@
             {{#if isGM}}<button type="button" data-action="rollWeather" data-week="{{weekNumber}}">Roll weather</button>{{/if}}
             {{/if}}
         </div>
+        {{#if activeWeather}}
+        <section><strong>Active weather</strong><p>{{activeWeather.text}}</p><p>Since {{activeWeather.since}}</p>
+        <div class="painyme-navigation"><button type="button" data-action="continueWeather">Continue weather</button>
+        <button type="button" data-action="endWeather">End weather</button></div></section>
+        {{/if}}
+        {{#if revealable}}<button type="button" data-action="revealEvent">Reveal last event to players</button>{{/if}}
         {{#if eventTables}}
         <div class="painyme-navigation">
             <select aria-label="Event roll table">
                 <option value="">Choose event table</option>
                 {{#each eventTables}}<option value="{{uuid}}">{{name}}</option>{{/each}}
             </select>
-            <button type="button" data-action="rollEvent">Roll event</button>
+            <button type="button" data-action="rollEvent">Roll event privately</button>
         </div>
         {{/if}}
         {{#if weeklyText}}<details><summary>This week in Painyme</summary><article>{{{weeklyText}}}</article></details>{{/if}}
