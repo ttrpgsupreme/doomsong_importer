@@ -14,6 +14,9 @@ function knownCrops(book, number) {
     const crop = ADVENTURE_MAPS[number] ?? SUPPLEMENTAL_MAPS[number]?.[2] ?? COMPOSITE_ADVENTURE_ART[number];
     return crop ? [crop] : [];
   }
+  // Painyme’s weekly sign ornaments are vector art in the upper left margin.
+  if (book === "calendar" && number >= 6 && number <= 36 && number % 2 === 0) return [[2, 12, 29, 85]];
+  if (book !== "core") return [];
   return Object.values(BESTIARY_CROPS).filter(crop => crop[0] === number &&
     (crop[3] - crop[1]) * (crop[4] - crop[2]) >= 2200).map(crop => crop.slice(1));
 }

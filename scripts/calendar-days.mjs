@@ -1,6 +1,5 @@
 import { readBookRuns, positionedLines, positionedText } from "./book-tables.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
-import { pageTextHTML } from "./journal-text.mjs";
 import { dayLabel, weeks } from "./painyme-time.mjs";
 
 export async function readCalendarDays(pdf) {
@@ -22,14 +21,14 @@ export async function readCalendarDays(pdf) {
       pages.push({
         name: dayLabel(day), type: "text",
         text: { format: 1, content: paragraphs.map(lines => `<p>${escapeHTML(lines.join(" "))}</p>`).join("") },
-        flags: { doomsong_importer: { calendarDay: day } }
+        flags: { doomsong_importer: { calendarDay: day, calendarSource: number } }
       });
     }
   }
   return pages;
 }
 
-export async function readCalendarReferences(pdf) {
+export async function readCalendarWeeks(pdf) {
   const weather = [];
   const pages = [];
   for (const [week, { name }] of weeks.entries()) {
@@ -51,17 +50,9 @@ export async function readCalendarReferences(pdf) {
       rows.map(row => `<tr><td>${row.range[0]}</td><td>${escapeHTML(row.text)}</td></tr>`).join("") + "</tbody></table>";
     const heading = positionedLines(runs.filter(run => run.y > markers[0].y + 5 && run.x > 45 && run.height < 23));
     pages.push({
-      name, type: "text", flags: { doomsong_importer: { calendarWeek: week } },
+      name, type: "text", flags: { doomsong_importer: { calendarWeek: week, calendarSource: page } },
       text: { format: 1, content: heading.map(line => `<p>${escapeHTML(line.text)}</p>`).join("") + table }
     });
-  }
-  for (const page of [2, 3, 4, 5, 39, 40, 41, 42]) {
-    const source = await pdf.getPage(page);
-    try {
-      const width = source.getViewport({ scale: 1 }).width;
-      const content = pageTextHTML(await source.getTextContent(), page, width);
-      if (content) pages.push({ name: `Calendar reference · PDF page ${page}`, type: "text", text: { format: 1, content } });
-    } finally { source.cleanup(); }
   }
   return { weather, pages };
 }

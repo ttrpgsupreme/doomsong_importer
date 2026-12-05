@@ -155,3 +155,7 @@
   text-align: center;
   font-size: .9em;
 }
+
+.doomsong-calendar-links .doomsong-journal-art img {
+  max-block-size: 7rem;
+}

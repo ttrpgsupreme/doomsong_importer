@@ -47,6 +47,13 @@ async function eventTables() {
     return tables.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function calendarReading(page) {
+    if (!page) return undefined;
+    const doc = new DOMParser().parseFromString(page.text.content ?? "", "text/html");
+    doc.querySelectorAll(".doomsong-calendar-links").forEach(node => node.remove());
+    return doc.body.innerHTML;
+}
+
 function calendarWindow() {
     return foundry.applications.instances.get(windowId);
 }
@@ -71,10 +78,6 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         actions: {
             previousWeek() { this.browse(-daysPerWeek); },
             nextWeek() { this.browse(daysPerWeek); },
-            async openReference(_event, target) {
-                const journal = await fromUuid(target.dataset.uuid);
-                if (journal?.visible) journal.sheet.render({ force: true });
-            },
             today() { this.browse(null); },
             selectDay(_event, target) { this.selectDay(Number(target.dataset.day)); },
             nextDay() { return this.advance(secondsPerDay); },
@@ -116,14 +119,14 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         const time = [Math.floor(today.seconds / 3600), Math.floor(today.seconds / 60) % 60]
             .map(value => String(value).padStart(2, "0")).join(":");
         const pack = game.packs.get("world.doomsong-painyme-journals") ?? game.packs.get("world.doomsong-core-journals");
-        let bookPage, weeklyPage, referenceUuid;
+        let bookPage, weeklyPage;
         if (pack?.testUserPermission(game.user, "OBSERVER")) {
-            const entries = await pack.getIndex({ fields: [`flags.${system}.calendarDays`, `flags.${system}.calendarReference`] });
-            const reference = entries.find(row => row.flags?.[system]?.calendarReference);
+            const entries = await pack.getIndex({ fields: [`flags.${system}.calendarDays`, `flags.${system}.calendarWeeks`, `flags.${system}.calendarReference`] });
+            const reference = entries.find(row => row.flags?.[system]?.calendarWeeks) ??
+                entries.find(row => row.flags?.[system]?.calendarReference);
             if (reference) {
                 const journal = await pack.getDocument(reference._id);
                 weeklyPage = journal.pages.find(page => page.getFlag(system, "calendarWeek") === date.month);
-                referenceUuid = journal.uuid;
             }
             const entry = entries.find(row => row.flags?.[system]?.calendarDays);
             if (entry) {
@@ -144,9 +147,8 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
                 index: weekStart + day, number: day + 1, abbreviation,
                 label: dayLabel(weekStart + day), selected: date.day === day, current: weekStart + day === today.index
             })),
-            bookText: bookPage?.text.content,
-            weeklyText: weeklyPage?.text.content,
-            referenceUuid,
+            bookText: calendarReading(bookPage),
+            weeklyText: calendarReading(weeklyPage),
             weekNumber: date.month,
             hasWeather: Boolean(await weatherForWeek(date.month)),
             eventTables: game.user.isGM ? await eventTables() : [],

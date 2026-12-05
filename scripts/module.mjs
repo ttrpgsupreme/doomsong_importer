@@ -9,7 +9,7 @@ import { BESTIARY, readBestiary } from "./bestiary.mjs";
 import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { createBookTables, positionedLines, readAdventureTables, readBookRuns, readCoreTables } from "./book-tables.mjs";
-import { registerCalendarArtworkImporter } from "./calendar-art.mjs";
+import { CALENDAR_PDF_SETTING, registerCalendarArtworkImporter } from "./calendar-art.mjs";
 import { ensureCharacterMacro } from "./character-macro.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
@@ -1098,6 +1098,14 @@ Hooks.once("ready", () => {
     if (href === "#doomsong-dark-omens") {
       event.preventDefault();
       rollDarkOmens().catch(error => ui.notifications.error(error.message));
+      return;
+    }
+    const calendarPath = game.settings.get(MODULE, CALENDAR_PDF_SETTING);
+    const calendarPage = calendarPath && readerPage(anchor, calendarPath, 44);
+    if (calendarPage) {
+      event.preventDefault();
+      event.stopPropagation();
+      openReader(calendarPath, calendarPage, { title: "Calendar of Painyme" }).catch(error => ui.notifications.error(error.message));
       return;
     }
     const core = source("core");
