@@ -78,12 +78,12 @@ Open **Roll Tables and Scenes** or **Roll Tables** in an imported chapter to fin
 
 **The Plaguescape** appears in player navigation. **The Plaguescape (GM)** stays hidden from player navigation and receives the adventure pins. Both are gridless world scenes and share one WebP background with the labels printed on the map. The importer leaves the active scene alone. Run it again to restore a missing scene without overwriting the other scene's edits.
 
-## Import the Calendar of Painyme artwork
+## Import the Calendar of Painyme
 
-Open **Configure Settings → Module Settings → Painyme Calendar Artwork** and choose the 44-page *Calendar of Painyme* PDF. **Import artwork** adds a **Calendar of Painyme** journal with a **Calendar Wheel** image page to the **Doomsong Core Rulebook** compendium. Copy the journal into your world to share it using Foundry journal permissions.
+Open **Configure Settings → Module Settings → Painyme Calendar Import** and select the 44-page PDF. In **Compendium Packs → Calendar of Painyme**, **Painyme Journals** contains the wheel, daily readings, weekly material including readable weather tables, and book reference pages. **Painyme Weather** contains the same 16 weather tables as native Foundry RollTables.
 
 ## Calendar at the table
 
 Enable **Configure Settings → Doomsong Importer → Enable the Painyme calendar**, reload, then click the calendar icon under **Token Controls** on the left. The calendar follows Foundry world time and shows the sign, season, and moon. Players can browse freely. GMs can advance time, align the date with an existing Painyme Simple Calendar, and create dated journal notes. Share individual notes through their Foundry ownership settings.
 
-Run **Painyme Calendar Artwork** with your Calendar of Painyme PDF to add the illustrated wheel and the 80 daily readings to the core journal compendium. The calendar displays readings for users with observer access to that pack. The clock and moon display work without a PDF.
+Run **Painyme Calendar Import** with your Calendar of Painyme PDF to add the illustrated wheel, 80 daily readings, 16 weekly readings, calendar reference pages, and one native d6 weather table for each sign to the dedicated calendar compendiums. Rerun the importer to add these to a world with an existing calendar. The calendar displays readings and opens tables for users with observer access to the respective compendiums. GMs can click **Roll weather** for the selected date to draw a result in chat. The clock and moon display work without a PDF.

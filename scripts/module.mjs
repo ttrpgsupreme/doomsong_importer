@@ -42,6 +42,10 @@ const CORE_PACKS = {
   tables: { label: "Doomsong Life Path Roll Tables", type: "RollTable" },
   ...Object.fromEntries(Object.entries(ITEM_PACKS).map(([key, label]) => [key, { label, type: "Item" }]))
 };
+const CALENDAR_PACKS = {
+  "painyme-journals": { name: "doomsong-painyme-journals", label: "Painyme Journals", type: "JournalEntry" },
+  "painyme-weather": { name: "doomsong-painyme-weather", label: "Painyme Weather", type: "RollTable" }
+};
 const ADVENTURE_PACKS = {
   adventure: { name: ADVENTURE_JOURNALS, label: BOOKS.adventure.title, type: "JournalEntry" },
   "adventure-scenes": { name: ADVENTURE_SCENES, label: "Location Scenes", type: "Scene" },
@@ -133,13 +137,14 @@ async function organizeExistingCorePacks() {
 async function getPack(key) {
   await organizingCorePacks;
   const adventure = ADVENTURE_PACKS[key];
-  const { name, label, type } = adventure ?? { name: `doomsong-core-${key}`, ...CORE_PACKS[key] };
+  const calendar = CALENDAR_PACKS[key];
+  const { name, label, type } = adventure ?? calendar ?? { name: `doomsong-core-${key}`, ...CORE_PACKS[key] };
   const pack = game.packs.get(`world.${name}`) ??
     await foundry.documents.collections.CompendiumCollection.createCompendium({
       name, label, type, ownership: { PLAYER: "NONE" }
     });
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
-  await pack.setFolder(await compendiumFolder(adventure ? BOOKS.adventure.title : "Doomsong Core"));
+  await pack.setFolder(await compendiumFolder(calendar ? "Calendar of Painyme" : adventure ? BOOKS.adventure.title : "Doomsong Core"));
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
   return pack;
 }
@@ -862,7 +867,7 @@ Hooks.once("init", () => {
   game.settings.register(MODULE, "darkOmensHistory", { scope: "world", config: false, type: Object, default: { drawn: [] } });
   registerBookSharing(MODULE, openBook);
   registerPlaguescapeImporter(MODULE, storage);
-  registerCalendarArtworkImporter(MODULE, storage, () => getPack("journals"));
+  registerCalendarArtworkImporter(MODULE, storage, () => getPack("painyme-journals"), () => getPack("painyme-weather"));
   for (const [setting, key, type] of [
     ["importer", "core", ImporterDialog],
     ["lordHaveMercyImporter", "adventure", AdventureImporterDialog]

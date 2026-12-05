@@ -20,6 +20,14 @@
     <section class="painyme-detail">
         <h2>{{selected}}</h2>
         <p>{{season}} · {{moon.phase}}{{#if moon.name}} · {{moon.name}}{{/if}}</p>
+        <div class="painyme-navigation">
+            {{#if hasWeather}}
+            <button type="button" data-action="openWeather" data-week="{{weekNumber}}">Weather table</button>
+            {{#if isGM}}<button type="button" data-action="rollWeather" data-week="{{weekNumber}}">Roll weather</button>{{/if}}
+            {{/if}}
+            {{#if referenceUuid}}<button type="button" data-action="openReference" data-uuid="{{referenceUuid}}">Calendar reference</button>{{/if}}
+        </div>
+        {{#if weeklyText}}<details><summary>This week in Painyme</summary><article>{{{weeklyText}}}</article></details>{{/if}}
         {{#if bookText}}<article>{{{bookText}}}</article>{{/if}}
         {{#each notes}}
         <button type="button" data-action="openNote" data-note-id="{{id}}"><i class="fa-solid fa-book-open"></i> {{name}}</button>

@@ -24,6 +24,14 @@ function legacyDate() {
     return dateToDay(date) * secondsPerDay + hour * 3600 + minute * 60 + seconds;
 }
 
+async function weatherForWeek(week) {
+    const pack = game.packs.get("world.doomsong-painyme-weather") ?? game.packs.get("world.doomsong-core-painyme-weather");
+    if (!pack?.testUserPermission(game.user, "OBSERVER")) return;
+    const entries = await pack.getIndex({ fields: [`flags.${system}.pdfTable`] });
+    const entry = entries.find(row => row.flags?.[system]?.pdfTable === `painyme-weather-${week}`);
+    if (entry) return pack.getDocument(entry._id);
+}
+
 function calendarWindow() {
     return foundry.applications.instances.get(windowId);
 }
@@ -48,11 +56,31 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         actions: {
             previousWeek() { this.browse(-daysPerWeek); },
             nextWeek() { this.browse(daysPerWeek); },
+            async openReference(_event, target) {
+                const journal = await fromUuid(target.dataset.uuid);
+                if (journal?.visible) journal.sheet.render({ force: true });
+            },
             today() { this.browse(null); },
             selectDay(_event, target) { this.selectDay(Number(target.dataset.day)); },
             nextDay() { return this.advance(secondsPerDay); },
             setDate() { return this.setDate(); },
             useLegacyDate() { return this.useLegacyDate(); },
+            async openWeather(_event, target) {
+                const table = await weatherForWeek(Number(target.dataset.week));
+                table?.sheet.render({ force: true });
+            },
+            async rollWeather(_event, target) {
+                if (!game.user.isGM || target.disabled) return;
+                target.disabled = true;
+                try {
+                    const table = await weatherForWeek(Number(target.dataset.week));
+                    await table?.draw();
+                } catch (error) {
+                    ui.notifications.error(error.message);
+                } finally {
+                    target.disabled = false;
+                }
+            },
             createNote() { return this.createNote(); },
             openNote(_event, target) {
                 const note = game.journal.get(target.dataset.noteId);
@@ -77,10 +105,16 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         const season = seasonForWeek(date.month);
         const time = [Math.floor(today.seconds / 3600), Math.floor(today.seconds / 60) % 60]
             .map(value => String(value).padStart(2, "0")).join(":");
-        const pack = game.packs.get("world.doomsong-core-journals");
-        let bookPage;
+        const pack = game.packs.get("world.doomsong-painyme-journals") ?? game.packs.get("world.doomsong-core-journals");
+        let bookPage, weeklyPage, referenceUuid;
         if (pack?.testUserPermission(game.user, "OBSERVER")) {
-            const entries = await pack.getIndex({ fields: [`flags.${system}.calendarDays`] });
+            const entries = await pack.getIndex({ fields: [`flags.${system}.calendarDays`, `flags.${system}.calendarReference`] });
+            const reference = entries.find(row => row.flags?.[system]?.calendarReference);
+            if (reference) {
+                const journal = await pack.getDocument(reference._id);
+                weeklyPage = journal.pages.find(page => page.getFlag(system, "calendarWeek") === date.month);
+                referenceUuid = journal.uuid;
+            }
             const entry = entries.find(row => row.flags?.[system]?.calendarDays);
             if (entry) {
                 const journal = await pack.getDocument(entry._id);
@@ -101,6 +135,10 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
                 label: dayLabel(weekStart + day), selected: date.day === day, current: weekStart + day === today.index
             })),
             bookText: bookPage?.text.content,
+            weeklyText: weeklyPage?.text.content,
+            referenceUuid,
+            weekNumber: date.month,
+            hasWeather: Boolean(await weatherForWeek(date.month)),
             notes: game.journal.filter(note => note.visible && note.getFlag(system, noteFlag) === index)
                 .map(({ id, name }) => ({ id, name })),
             isGM: game.user.isGM,
@@ -190,6 +228,7 @@ export function setupPainymeCalendar() {
         };
     });
     Hooks.on("updateWorldTime", refreshCalendar);
+    Hooks.on("createRollTable", refreshCalendar);
     for (const action of ["create", "update", "delete"]) {
         Hooks.on(`${action}JournalEntry`, note => {
             if (note.getFlag(system, noteFlag) !== undefined) refreshCalendar();

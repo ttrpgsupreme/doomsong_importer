@@ -1,4 +1,5 @@
-import { readCalendarDays } from "./calendar-days.mjs";
+import { createBookTables } from "./book-tables.mjs";
+import { readCalendarDays, readCalendarReferences } from "./calendar-days.mjs";
 import { withPDF } from "./pdf-source.mjs";
 
 export async function calendarArtworkPage(pdf) {
@@ -34,7 +35,7 @@ async function renderWheel(pdf) {
   }
 }
 
-export function registerCalendarArtworkImporter(moduleId, storage, getJournalPack) {
+export function registerCalendarArtworkImporter(moduleId, storage, getJournalPack, getWeatherPack) {
   let importing = false;
   class CalendarArtworkDialog extends foundry.applications.api.DialogV2 {
     constructor() {
@@ -43,12 +44,12 @@ export function registerCalendarArtworkImporter(moduleId, storage, getJournalPac
         '<input id="doomsong-calendar-file" type="file" name="pdf" accept=".pdf,application/pdf">' +
         '<p class="doomsong-calendar-status" role="status"></p>';
       super({
-        window: { title: "Painyme Calendar Artwork" },
+        window: { title: "Painyme Calendar Import" },
         position: { width: 460 },
         content,
         form: { closeOnSubmit: false },
         buttons: [{
-          action: "import", label: "Import artwork", default: true,
+          action: "import", label: "Import calendar", default: true,
           callback: async (_event, _button, app) => {
             if (importing) return;
             const status = app.element.querySelector(".doomsong-calendar-status");
@@ -60,19 +61,27 @@ export function registerCalendarArtworkImporter(moduleId, storage, getJournalPac
             importing = true;
             try {
               status.textContent = "Reading the calendar artwork…";
-              const { image, days } = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, async pdf => ({
-                image: await renderWheel(pdf), days: await readCalendarDays(pdf)
+              const { image, days, reference } = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, async pdf => ({
+                image: await renderWheel(pdf), days: await readCalendarDays(pdf), reference: await readCalendarReferences(pdf)
               }));
               const pack = await getJournalPack();
-              const index = await pack.getIndex({ fields: [`flags.${moduleId}.calendarArtwork`, `flags.${moduleId}.calendarDays`] });
+              const index = await pack.getIndex({ fields: [`flags.${moduleId}.calendarArtwork`, `flags.${moduleId}.calendarDays`, `flags.${moduleId}.calendarReference`] });
               if (!index.some(entry => entry.flags?.[moduleId]?.calendarDays)) {
                 await pack.documentClass.create({
                   name: "Calendar of Painyme · Daily readings", pages: days,
                   flags: { [moduleId]: { calendarDays: true } }
                 }, { pack: pack.collection });
               }
+              await createBookTables(await getWeatherPack(), reference.weather, moduleId, "painyme",
+                (_book, page) => `Calendar of Painyme · PDF page ${page}`, message => { status.textContent = message; });
+              if (!index.some(entry => entry.flags?.[moduleId]?.calendarReference)) {
+                await pack.documentClass.create({
+                  name: "Calendar of Painyme · Weekly and book reference", pages: reference.pages,
+                  flags: { [moduleId]: { calendarReference: true } }
+                }, { pack: pack.collection });
+              }
               if (index.some(entry => entry.flags?.[moduleId]?.calendarArtwork)) {
-                status.textContent = "Calendar daily readings and wheel are available.";
+                status.textContent = "Calendar readings, references, weather tables, and wheel are available.";
                 return;
               }
               const directory = storage();
@@ -88,7 +97,7 @@ export function registerCalendarArtworkImporter(moduleId, storage, getJournalPac
                 flags: { [moduleId]: { calendarArtwork: true } },
                 pages: [{ name: "Calendar Wheel", type: "image", src: uploaded.path }]
               }, { pack: pack.collection });
-              status.textContent = "Added calendar daily readings and wheel to the core journal compendium.";
+              status.textContent = "Imported the Calendar of Painyme journals and weather tables.";
               ui.notifications.info(status.textContent);
             } catch (error) {
               status.textContent = error.message;
@@ -102,7 +111,7 @@ export function registerCalendarArtworkImporter(moduleId, storage, getJournalPac
     }
   }
   game.settings.registerMenu(moduleId, "calendarArtwork", {
-    name: "Painyme Calendar Artwork",
+    name: "Painyme Calendar Import",
     label: "Open Artwork Importer",
     hint: "Import the illustrated calendar wheel into a journal.",
     icon: "fa-solid fa-calendar",
