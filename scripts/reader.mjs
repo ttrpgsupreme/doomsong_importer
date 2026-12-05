@@ -35,7 +35,7 @@ function navigate(frame, viewer) {
 export async function openReader(path, page = 1, { title = "Doomsong", showPlayers } = {}) {
   if (opening) await opening;
   const url = viewerURL(path, page);
-  if (reader?.rendered && readerPath !== path) await reader.close({ unload: true });
+  if (reader?.rendered && readerPath !== path) await reader.close();
   if (reader?.rendered) {
     const frame = reader.element.querySelector("iframe");
     if (reader.minimized) await reader.maximize();
@@ -47,20 +47,13 @@ export async function openReader(path, page = 1, { title = "Doomsong", showPlaye
     return;
   }
 
-  class ReaderDialog extends foundry.applications.api.DialogV2 {
-    close(options = {}) {
-      if (this.rendered && !options.unload) return this.minimize();
-      return super.close(options);
-    }
-  }
-
   function currentPage() {
     const frame = dialog.element.querySelector("iframe");
     const viewer = frame?.contentWindow?.PDFViewerApplication;
     return requestedPage.get(frame) || (viewer?.pdfLinkService?.pagesCount ? viewer.page : page);
   }
 
-  const dialog = new ReaderDialog({
+  const dialog = new foundry.applications.api.DialogV2({
     window: { title, resizable: true, minimizable: true },
     classes: ["doomsong-reader"],
     position: { width: 1000, height: 800 },
