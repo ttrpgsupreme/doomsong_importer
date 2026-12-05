@@ -27,6 +27,15 @@
             {{/if}}
             {{#if referenceUuid}}<button type="button" data-action="openReference" data-uuid="{{referenceUuid}}">Calendar reference</button>{{/if}}
         </div>
+        {{#if eventTables}}
+        <div class="painyme-navigation">
+            <select aria-label="Event roll table">
+                <option value="">Choose event table</option>
+                {{#each eventTables}}<option value="{{uuid}}">{{name}}</option>{{/each}}
+            </select>
+            <button type="button" data-action="rollEvent">Roll event</button>
+        </div>
+        {{/if}}
         {{#if weeklyText}}<details><summary>This week in Painyme</summary><article>{{{weeklyText}}}</article></details>{{/if}}
         {{#if bookText}}<article>{{{bookText}}}</article>{{/if}}
         {{#each notes}}
@@ -37,7 +46,7 @@
     <footer class="painyme-navigation">
         <button type="button" data-action="nextDay">Advance 1 day</button>
         {{#unless isToday}}<button type="button" data-action="setDate">Set as current date</button>{{/unless}}
-        <button type="button" data-action="createNote">Add journal note</button>
+        <button type="button" data-action="createNote">Open session log</button>
         {{#if canUseLegacyDate}}<button type="button" data-action="useLegacyDate">Use Simple Calendar date</button>{{/if}}
     </footer>
     {{/if}}

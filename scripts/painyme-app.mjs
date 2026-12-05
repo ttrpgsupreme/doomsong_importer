@@ -1,3 +1,4 @@
+import { sessionLog } from "./painyme-session-log.mjs";
 import {
     dateToDay, dayLabel, daysPerWeek, defaultOffset, moonForDay,
     seasonForWeek, secondsPerDay, timestampToDate, weekdays, weeks
@@ -30,6 +31,20 @@ async function weatherForWeek(week) {
     const entries = await pack.getIndex({ fields: [`flags.${system}.pdfTable`] });
     const entry = entries.find(row => row.flags?.[system]?.pdfTable === `painyme-weather-${week}`);
     if (entry) return pack.getDocument(entry._id);
+}
+
+async function eventTables() {
+    const tables = game.tables.filter(table => table.isOwner).map(({ name, uuid }) => ({ name, uuid }));
+    const pack = game.packs.get("world.doomsong-lord-have-mercy-tables");
+    if (pack?.testUserPermission(game.user, "OBSERVER")) {
+        const index = await pack.getIndex({ fields: [`flags.${system}.pdfTable`] });
+        for (const entry of index.values()) {
+            if (entry.flags?.[system]?.pdfTable?.startsWith("check-")) {
+                tables.push({ name: entry.name, uuid: pack.getUuid(entry._id) });
+            }
+        }
+    }
+    return tables.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function calendarWindow() {
@@ -69,17 +84,12 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
                 const table = await weatherForWeek(Number(target.dataset.week));
                 table?.sheet.render({ force: true });
             },
-            async rollWeather(_event, target) {
-                if (!game.user.isGM || target.disabled) return;
-                target.disabled = true;
-                try {
-                    const table = await weatherForWeek(Number(target.dataset.week));
-                    await table?.draw();
-                } catch (error) {
-                    ui.notifications.error(error.message);
-                } finally {
-                    target.disabled = false;
-                }
+            rollWeather(_event, target) {
+                return this.rollToLog("Weather", () => weatherForWeek(Number(target.dataset.week)));
+            },
+            rollEvent(_event, target) {
+                const select = target.closest(".painyme-navigation")?.querySelector("select");
+                if (select?.value) return this.rollToLog("Event", () => fromUuid(select.value));
             },
             createNote() { return this.createNote(); },
             openNote(_event, target) {
@@ -139,6 +149,7 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
             referenceUuid,
             weekNumber: date.month,
             hasWeather: Boolean(await weatherForWeek(date.month)),
+            eventTables: game.user.isGM ? await eventTables() : [],
             notes: game.journal.filter(note => note.visible && note.getFlag(system, noteFlag) === index)
                 .map(({ id, name }) => ({ id, name })),
             isGM: game.user.isGM,
@@ -192,16 +203,30 @@ class PainymeCalendar extends foundry.applications.api.HandlebarsApplicationMixi
         }
     }
 
+    async rollToLog(kind, resolveTable) {
+        if (!game.user.isGM || this.rolling) return;
+        const day = this.selectedDay ?? currentDate().index;
+        this.rolling = true;
+        let drawn;
+        try {
+            const table = await resolveTable();
+            if (table?.documentName !== "RollTable") return;
+            drawn = await table.draw();
+            if (drawn?.results?.length) {
+                await sessionLog(day, { kind, table, results: drawn.results, total: drawn.roll?.total });
+                if (this.rendered) await this.render();
+            }
+        } catch (error) {
+            ui.notifications.error(drawn ? `Rolled in chat, but could not save the session log. ${error.message}` : error.message);
+        } finally {
+            this.rolling = false;
+        }
+    }
+
     async createNote() {
         if (!game.user.isGM) return;
-        const day = this.selectedDay ?? currentDate().index;
         try {
-            const note = await foundry.documents.JournalEntry.create({
-                name: dayLabel(day),
-                ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
-                pages: [{ name: "Notes", type: "text" }],
-                flags: { [system]: { [noteFlag]: day } }
-            });
+            const note = await sessionLog(this.selectedDay ?? currentDate().index);
             note?.sheet?.render({ force: true });
         } catch (error) {
             ui.notifications.error(error.message);

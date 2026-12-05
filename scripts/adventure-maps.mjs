@@ -73,6 +73,17 @@ function uuidList(links) {
   return `<ul>${links.map(({ uuid, name }) => `<li>@UUID[${uuid}]{${escapeHTML(name)}}</li>`).join("")}</ul>`;
 }
 
+function locationExcerpt(html) {
+  const doc = new DOMParser().parseFromString(html ?? "", "text/html");
+  return [...doc.querySelectorAll("p")]
+    .filter(paragraph => !paragraph.closest("aside, table, figure"))
+    .map(paragraph => paragraph.textContent.trim().replace(/\s+/g, " "))
+    .filter(text => text.length >= 65)
+    .slice(0, 2)
+    .map(text => text.length <= 340 ? text : text.slice(0, 340).replace(/\s+\S*$/, "") + "…")
+    .map(text => `<p>${escapeHTML(text)}</p>`).join("");
+}
+
 async function adventureJournalLinks(pack, moduleId, locations) {
   const entries = await pack.getIndex({ fields: [`flags.${moduleId}.chapter`] });
   const chapterIds = new Map(entries.map(entry => [entry.flags?.[moduleId]?.chapter, entry._id]));
@@ -82,7 +93,9 @@ async function adventureJournalLinks(pack, moduleId, locations) {
     const journal = id ? await pack.getDocument(id) : null;
     for (const page of journal?.pages ?? []) {
       const number = page.getFlag(moduleId, "sourceText");
-      if (locations.has(number)) links.set(number, { uuid: page.uuid, name: locations.get(number).title });
+      if (locations.has(number)) links.set(number, {
+        uuid: page.uuid, name: locations.get(number).title, excerpt: locationExcerpt(page.text.content)
+      });
     }
   }
   if (links.size !== locations.size) throw new Error("Some adventure location journal pages are missing. Reimport the adventure regions.");
@@ -108,27 +121,40 @@ async function adventureTableLinks(pack, moduleId) {
     const source = entry.flags?.[moduleId];
     if (!source?.pdfTable || !source.sourcePage) continue;
     if (!links.has(source.sourcePage)) links.set(source.sourcePage, []);
-    links.get(source.sourcePage).push({ uuid: pack.getUuid(entry._id), name: entry.name });
+    links.get(source.sourcePage).push({ uuid: pack.getUuid(entry._id), name: entry.name, id: source.pdfTable });
   }
   return links;
 }
 
-function referencePages(numbers, journals, scenes, tables, moduleId) {
-  const pages = [];
-  const sceneLinks = numbers.flatMap(page => scenes.has(page) ? [scenes.get(page)] : []);
-  for (const [kind, name, links] of [
-    ["journal", "Adventure journal", numbers.map(page => journals.get(page))],
-    ["scene", "Location scenes", sceneLinks],
-    ["table", "Location roll tables", numbers.flatMap(page => tables.get(page + 1) ?? [])]
-  ]) {
-    if (!links.length) continue;
-    const content = uuidList(links);
-    pages.push({
-      name, type: "text", text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content },
-      flags: { [moduleId]: { locationReference: kind, generatedReferenceHTML: content } }
-    });
-  }
-  return pages;
+function referencePages(numbers, locations, journals, scenes, tables, moduleId) {
+  const overview = numbers.map(number => {
+    const location = locations.get(number);
+    const journal = journals.get(number);
+    const localTables = (tables.get(number + 1) ?? [])
+      .filter(table => table.id === `encounter-${number + 1}` || table.id === `visitors-${number + 1}`);
+    const links = [{ ...journal, name: "Full location journal" },
+      ...(scenes.has(number) ? [{ ...scenes.get(number), name: "Open location scene" }] : []), ...localTables ];
+    return `<section><h2>${escapeHTML(location.title)}</h2>` +
+      `<p><strong>${escapeHTML(location.region)} · Grid ${escapeHTML(location.grid)} · Book p. ${number - 2}</strong></p>` +
+      uuidList(links) + journal.excerpt + "</section>";
+  }).join("");
+  const normalize = name => name.replaceAll("’", "'").toLowerCase();
+  const region = normalize(locations.get(numbers[0]).region);
+  const regionTables = [...tables.values()].flat().filter(table =>
+    table.id.startsWith("region-") && normalize(table.name) === `${region} regional encounters`);
+  const content = overview + (regionTables.length ? `<h2>Regional encounters</h2>${uuidList(regionTables)}` : "");
+  const format = CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML;
+  return [
+    {
+      name: "Location Brief", sort: 0, type: "text", text: { format, content },
+      flags: { [moduleId]: { locationReference: "brief", generatedReferenceHTML: content } }
+    },
+    {
+      name: "GM Notes", sort: CONST.SORT_INTEGER_DENSITY * 5, type: "text",
+      text: { format, content: "<h2>What changed here</h2><p></p><h2>People, promises and loose ends</h2><p></p>" },
+      flags: { [moduleId]: { locationReference: "notes" } }
+    }
+  ];
 }
 
 async function updateReferencePages(reference, pages, moduleId) {
@@ -173,7 +199,7 @@ export async function createAdventurePins(scene, locations, journalPack, scenePa
     const name = location.title.split(" — ")[0];
     progress(`Preparing GM map pin · ${name}`);
     const numbers = [number, ...related];
-    const pages = referencePages(numbers, journals, scenes, tables, moduleId);
+    const pages = referencePages(numbers, locations, journals, scenes, tables, moduleId);
     let reference = references.get(number);
     if (reference) {
       await updateReferencePages(reference, pages, moduleId);
@@ -185,14 +211,17 @@ export async function createAdventurePins(scene, locations, journalPack, scenePa
         pages
       });
     }
+    const pageId = reference.pages.find(page => page.getFlag(moduleId, "locationReference") === "brief")?.id;
     const note = existingNotes.get(number);
     if (note) {
       if (note.entryId !== reference.id && !game.journal.get(note.entryId)) {
-        relinks.push({ _id: note.id, entryId: reference.id });
+        relinks.push({ _id: note.id, entryId: reference.id, pageId });
+      } else if (note.entryId === reference.id && !note.pageId && pageId) {
+        relinks.push({ _id: note.id, pageId });
       }
     } else {
       notes.push({
-        entryId: reference.id,
+        entryId: reference.id, pageId,
         x: Math.round(sceneX + x * scene.width / 1200),
         y: Math.round(sceneY + y * scene.height / 848),
         text: name,

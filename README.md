@@ -91,3 +91,9 @@ Open **Configure Settings → Module Settings → Painyme Calendar Import** and 
 Enable **Configure Settings → Doomsong Importer → Enable the Painyme calendar**, reload, then click the calendar icon under **Token Controls** on the left. The calendar follows Foundry world time and shows the sign, season, and moon. Players can browse freely. GMs can advance time, align the date with an existing Painyme Simple Calendar, and create dated journal notes. Share individual notes through their Foundry ownership settings.
 
 Run **Painyme Calendar Import** with your Calendar of Painyme PDF to add the illustrated wheel, 80 daily readings, 16 weekly readings, calendar reference pages, and one native d6 weather table for each sign to the dedicated calendar compendiums. Rerun the importer to add these to a world with an existing calendar. The calendar displays readings and opens tables for users with observer access to the respective compendiums. GMs can click **Roll weather** for the selected date to draw a result in chat. The clock and moon display work without a PDF.
+
+### Session logs and GM location briefs
+
+**Open session log** opens or creates one private journal per Painyme date in the world’s **Session Log** folder. The journal starts with sections for party and location, events, discoveries, and next steps. **Roll weather** and **Roll event** post to chat and add individual results to the selected date’s journal. Event tables come from world RollTables the GM owns and imported adventure event tables.
+
+Rerun **Add location pins to the GM Plaguescape map** to give existing importer pins a **Location Brief**. The brief includes the region and grid reference, an excerpt of the location journal, links to the scene and local tables, and a separate **GM Notes** page. Existing pin positions, custom page targets, and edited notes are preserved.

@@ -114,3 +114,11 @@
   width: 3.25rem;
   text-align: center;
 }
+
+.painyme-calendar .painyme-navigation select {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  color: #392b21;
+  background: #f6e8ca;
+}
