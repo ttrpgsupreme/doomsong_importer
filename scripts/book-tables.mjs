@@ -219,7 +219,7 @@ function coverEncounters(runs) {
     });
 }
 
-function randomLoot(runs) {
+export function randomLoot(runs) {
   const markers = runs.filter(r => r.x >= 60 && r.x < 69 && r.y < 565 && /^[1-6]{2}$/.test(r.text));
   if (markers.length !== 36) return [];
   const rows = [];

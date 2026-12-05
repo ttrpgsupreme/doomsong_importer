@@ -180,7 +180,7 @@ export function insertJournalIllustrations(html, illustrations, sourceHeading = 
   for (const [label, paths] of illustrations) {
     const missing = paths.filter(path => !present.has(path));
     if (!missing.length) continue;
-    const markup = missing.map(path => `<figure class="doomsong-journal-art"><img src="${escapeHTML(path)}" alt="Book illustration · ${escapeHTML(label)}" loading="lazy"></figure>`).join("");
+    const markup = missing.map(path => `<figure class="doomsong-journal-art"><img src="${escapeHTML(path)}" alt="Book illustration · ${escapeHTML(label)}" loading="lazy" decoding="async"><figcaption>Illustration · ${escapeHTML(label)}</figcaption></figure>`).join("");
     const heading = headings.get(label);
     if (heading) heading.insertAdjacentHTML("afterend", markup);
     else doc.body.insertAdjacentHTML("beforeend", `<h3>${sourceHeading(label)}</h3>${markup}`);

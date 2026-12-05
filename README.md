@@ -10,6 +10,8 @@ A Foundry VTT v14+ module for the Doomsong system. It imports content from the c
 
 In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [release manifest](https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json) into the **Manifest URL** field. For a local install, place this repository in your Foundry user data directory as `Data/modules/doomsong_importer`.
 
+Before a book import, the review shows which packs will be created or checked for updates, how many selected chapter journals already exist, and any locked packs or missing dependencies detected. After an import, the results list each phase. Use **Retry failed selections** in the same importer window after correcting an error. The retry uses the original selections and reruns failed phases plus any affected cross-references.
+
 ## Import the core rulebook
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
@@ -23,6 +25,8 @@ If your host aborts a core upload, put the PDF in Foundry’s data storage throu
 As GM, click **Show Players** in the floating reader and choose one connected player or **All connected players**. Foundry opens the same uploaded book on the current page for those players. They can then navigate the PDF in their reader.
 
 The core rulebook journals contain editable text grouped by the book's bookmarks. Each source page has a link to its original layout. Tables and illustrated layouts are converted from the PDF text layer, so consult the PDF for their visual structure and symbols. Rerunning a chapter import adds missing text pages to existing compendium journals and preserves edits to existing pages.
+
+Each imported chapter starts with **Chapter Contents**, which links to the editable journal pages and the original PDF. Long chapters such as Guilds & Characters, Heresy, Important Characters, Denizens, and Profane Relics are divided into named sections. Rerun those chapters to reorganize previously generated pages. Existing long pages with edits or embedded illustrations are preserved in place. Adventure location pages link to their imported scenes and local roll tables beside the grid reference. The Liceborn roster and Random Loot chart retain their printed table layouts in the adventure journals.
 
 Rerun selected chapter imports to refresh generated journal text. The importer suppresses stray adventure encounter-strip numbers, repairs repeated or broken text in common layouts, and keeps the Example Effects cards and Bultchways abscess exit grid in readable tables. Journal pages that differ from the previously generated text keep their edits.
 

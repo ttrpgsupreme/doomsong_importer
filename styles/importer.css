@@ -89,12 +89,6 @@
   margin-block: 0.9em 1.15em;
 }
 
-.doomsong-roll-table th,
-.doomsong-roll-table td {
-  padding: 0.45em 0.6em;
-  vertical-align: top;
-}
-
 .doomsong-roll-table th {
   inline-size: 4.5em;
 }
@@ -103,12 +97,61 @@
   margin: 0;
 }
 
-.doomsong-journal-art {
-  margin: 0.75rem 0;
-}
-
 .doomsong-journal-art img {
   display: block;
   max-width: 100%;
   height: auto;
+}
+
+.doomsong-location-links {
+  margin-block: .6rem 1rem;
+  padding: .45rem .75rem;
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+.doomsong-location-links h4,
+.doomsong-location-links ul {
+  margin-block: .2rem;
+}
+
+.doomsong-journal-copy table {
+  inline-size: 100%;
+  margin-block: .75rem 1.1rem;
+  border-collapse: collapse;
+  line-height: 1.45;
+}
+.doomsong-journal-copy table :is(th, td) {
+  padding: .45em .6em;
+  vertical-align: top;
+  text-align: start;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.doomsong-journal-copy table thead th {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  text-shadow: none;
+}
+.doomsong-journal-copy table tbody tr:nth-child(n) {
+  background: transparent;
+}
+.doomsong-journal-copy table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.doomsong-journal-copy table caption {
+  padding-block: .3rem;
+  text-align: start;
+  font-weight: 700;
+}
+.doomsong-journal-art {
+  margin-block: .85rem 1rem;
+}
+.doomsong-journal-art img {
+  width: auto;
+  max-block-size: 65vh;
+  margin-inline: auto;
+  object-fit: contain;
+}
+.doomsong-journal-art figcaption {
+  margin-block-start: .3rem;
+  text-align: center;
+  font-size: .9em;
 }

@@ -1,3 +1,4 @@
+import { splitJournalSections } from "./journal-navigation.mjs";
 import {
   ADVENTURE_JOURNALS, ADVENTURE_SCENES, adventureLocations, createAdventurePins, createAdventureScenes,
   supplementalLocations
@@ -144,9 +145,56 @@ async function getPack(key) {
       name, label, type, ownership: { PLAYER: "NONE" }
     });
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
-  await pack.setFolder(await compendiumFolder(calendar ? "Calendar of Painyme" : adventure ? BOOKS.adventure.title : "Doomsong Core"));
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
+  await pack.setFolder(await compendiumFolder(calendar ? "Calendar of Painyme" : adventure ? BOOKS.adventure.title : "Doomsong Core"));
   return pack;
+}
+
+async function addChapterContents(journal, book, definition, chapter) {
+  const pages = journal.pages.filter(page => Number.isInteger(page.getFlag(MODULE, "sourceText")))
+    .sort((a, b) => a.getFlag(MODULE, "sourceText") - b.getFlag(MODULE, "sourceText"));
+  if (!pages.length) return;
+  const pdf = readerLink(book.path, chapter.page, `Open chapter in ${definition.title} PDF`);
+  const list = pages.map(page => `<li>@UUID[${page.uuid}]{${escapeHTML(page.name)}}</li>`).join("");
+  const content = `<h2>${escapeHTML(chapter.title)}</h2><ul>${list}</ul><p>${pdf}</p>`;
+  const prior = journal.pages.find(page => page.getFlag(MODULE, "chapterContents"));
+  if (!prior) {
+    await journal.createEmbeddedDocuments("JournalEntryPage", [{
+      name: "Chapter Contents", type: "text", sort: -CONST.SORT_INTEGER_DENSITY,
+      text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content },
+      flags: { [MODULE]: { chapterContents: content } }
+    }]);
+  } else if (prior.text.content === prior.getFlag(MODULE, "chapterContents") && prior.text.content !== content) {
+    await prior.update({ "text.content": content, [`flags.${MODULE}.chapterContents`]: content });
+  }
+}
+
+async function journalImportSections(pdf, chapter, end, imported, book, definition) {
+  const groups = splitJournalSections(chapter, journalSections(chapter, end));
+  const sections = [];
+  for (const { original, parts } of groups) {
+    const previous = imported.get(original.start);
+    if (parts.length > 1 && previous && previous.getFlag(MODULE, "sourceEnd") !== parts[0].end) {
+      const version = previous.getFlag(MODULE, "journalLayoutVersion");
+      const read = async (legacy, layout, path = book.path) => formatJournalHTML(
+        await readJournalSection(pdf, original, (page, label) => readerLink(path, page, label),
+          definition.firstNumberedPage, legacy, layout), { grid: original.grid });
+      const paths = book.path === LOCAL_ADVENTURE ? [book.path, `${storage()}/${definition.file}`] : [book.path];
+      let unchanged = false;
+      for (const path of paths) {
+        unchanged = previous.text.content === await read(!version, version, path) ||
+          (!version && previous.text.content === await read(false, 1, path));
+        if (unchanged) break;
+      }
+      if (!unchanged) {
+        sections.push({ ...original, preserveExisting: true });
+        continue;
+      }
+      parts[0].splitExisting = true;
+    }
+    sections.push(...parts);
+  }
+  return sections;
 }
 
 async function createJournals(key, book, selected, pdf, status, artChapters, pdfjs) {
@@ -156,30 +204,38 @@ async function createJournals(key, book, selected, pdf, status, artChapters, pdf
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.chapter, entry._id]));
   let added = 0;
   let textPages = 0;
+  let refreshed = 0;
+  let preserved = 0;
   let illustrations = 0;
   let saveArt;
   for (const [index, chapter] of book.contents.entries()) {
     if (!selected.has(chapter.page)) continue;
     status.textContent = `Reading chapter text · ${chapter.title}`;
-    const document = existing.has(chapter.page) ? await pack.getDocument(existing.get(chapter.page)) : undefined;
+    let document = existing.has(chapter.page) ? await pack.getDocument(existing.get(chapter.page)) : undefined;
     const imported = new Map(document?.pages.map(page => [page.getFlag(MODULE, "sourceText"), page]));
-    const sections = journalSections(chapter, book.contents[index + 1]?.page ?? pdf.numPages + 1);
+    const sections = await journalImportSections(pdf, chapter, book.contents[index + 1]?.page ?? pdf.numPages + 1,
+      imported, book, definition);
     const pages = [];
-    for (const [position, section] of sections.entries()) {
+    const reorder = sections.some(part => part.splitExisting);
+    for (const section of sections) {
       const previous = imported.get(section.start);
       const read = (legacy, version) => readJournalSection(pdf, section,
         (number, label) => readerLink(book.path, number, label), definition.firstNumberedPage, legacy, version);
       let html = previous?.text.content ?? "";
-      let refresh = !previous;
+      let refresh = !previous || section.splitExisting;
       const version = previous?.getFlag(MODULE, "journalLayoutVersion");
-      if (previous && version !== JOURNAL_TEXT_VERSION) {
+      if (previous && !refresh && !section.preserveExisting && version !== JOURNAL_TEXT_VERSION) {
         const original = await read(!version, version);
         refresh = html === formatJournalHTML(original, { grid: section.grid });
         if (!version && !refresh) refresh = html === formatJournalHTML(await read(false, 1), { grid: section.grid });
       }
+      if (previous && !refresh && (section.preserveExisting || version !== JOURNAL_TEXT_VERSION)) preserved++;
       if (refresh) {
         const content = await read(false);
-        if (content) html = formatJournalHTML(content, { grid: section.grid });
+        if (content) {
+          html = formatJournalHTML(content, { grid: section.grid });
+          if (previous) refreshed++;
+        }
       }
       if (artChapters.has(chapter.page)) {
         saveArt ??= await openWebPStore(`${storage()}/${key}-journal-art`);
@@ -201,21 +257,25 @@ async function createJournals(key, book, selected, pdf, status, artChapters, pdf
         }
       }
       if (!html) continue;
+      const sort = (section.start - chapter.page + 1) * CONST.SORT_INTEGER_DENSITY;
       if (previous) {
-        if (html !== previous.text.content || refresh) {
+        if (html !== previous.text.content || refresh || (reorder && previous.sort !== sort)) {
           await previous.update({ "text.content": html,
-            ...(refresh ? { [`flags.${MODULE}.journalLayoutVersion`]: JOURNAL_TEXT_VERSION } : {}) });
+            ...(reorder ? { sort } : {}),
+            ...(refresh ? { [`flags.${MODULE}.journalLayoutVersion`]: JOURNAL_TEXT_VERSION,
+              [`flags.${MODULE}.sourceEnd`]: section.end } : {}) });
         }
         continue;
       }
       pages.push({
         name: section.name,
-        sort: (position + 1) * CONST.SORT_INTEGER_DENSITY,
+        sort,
         type: "text",
         text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: html },
         flags: { [MODULE]: {
           journalLayoutVersion: JOURNAL_TEXT_VERSION,
           sourceText: section.start,
+          sourceEnd: section.end,
           ...(section.grid ? { plaguescapeLocation: { grid: section.grid, name: section.name } } : {})
         } }
       });
@@ -223,7 +283,7 @@ async function createJournals(key, book, selected, pdf, status, artChapters, pdf
     if (document) {
       if (pages.length) await document.createEmbeddedDocuments("JournalEntryPage", pages);
     } else {
-      await pack.documentClass.create({
+      document = await pack.documentClass.create({
         name: chapter.title,
         sort: (index + 1) * CONST.SORT_INTEGER_DENSITY,
         ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
@@ -242,9 +302,30 @@ async function createJournals(key, book, selected, pdf, status, artChapters, pdf
       }, { pack: pack.collection });
       added++;
     }
+    await addChapterContents(document, book, definition, chapter);
     textPages += pages.length;
   }
-  return { added, textPages, illustrations };
+  return { added, textPages, refreshed, preserved, illustrations };
+}
+
+async function addLocationReferences(journal, links) {
+  for (const page of journal.pages) {
+    const start = page.getFlag(MODULE, "sourceText");
+    if (!page.getFlag(MODULE, "plaguescapeLocation") || !Number.isInteger(start)) continue;
+    const local = links.filter(link => (link.kind === "scene" && link.page === start) ||
+      link.id === `encounter-${start + 1}` || link.id === `visitors-${start + 1}`);
+    const previous = page.getFlag(MODULE, "locationReferences");
+    if (!local.length && !previous) continue;
+    const list = local.map(link => `<li>@UUID[${link.uuid}]{${escapeHTML(link.name)}}</li>`).join("");
+    const block = list ? `<aside class="doomsong-location-links"><h4>At this location</h4><ul>${list}</ul></aside>` : "";
+    const current = page.text.content;
+    if (previous && !current.includes(previous)) continue;
+    if (block === previous) continue;
+    const grid = /<p[^>]*class="[^"]*doomsong-grid-reference[^"]*"[^>]*>[^<]*<\/p>/i;
+    const content = previous ? current.replace(previous, () => block) :
+      grid.test(current) ? current.replace(grid, match => match + block) : block + current;
+    await page.update({ "text.content": content, [`flags.${MODULE}.locationReferences`]: block });
+  }
 }
 
 async function addJournalReferences(pack, book, links) {
@@ -255,8 +336,9 @@ async function addJournalReferences(pack, book, links) {
     if (chapterIndex < 0) continue;
     const end = book.contents[chapterIndex + 1]?.page ?? Infinity;
     const relevant = links.filter(link => (link.chapter ?? link.page) >= chapter && (link.chapter ?? link.page) < end);
-    if (!relevant.length) continue;
     const journal = await pack.getDocument(entry._id);
+    if (journal.getFlag(MODULE, "book") === "adventure") await addLocationReferences(journal, relevant);
+    if (!relevant.length) continue;
     const name = relevant.some(link => link.kind === "scene") ? "Roll Tables and Scenes" : "Roll Tables";
     const list = relevant.sort((a, b) => a.page - b.page)
       .map(link => `<li>@UUID[${link.uuid}]{${escapeHTML(link.name)}}</li>`).join("");
@@ -594,32 +676,100 @@ function importerContent() {
   return content;
 }
 
-async function importSelected(app) {
+function selectedImport(panel) {
+  const checked = name => Boolean(panel.querySelector(`[name="${name}"]`)?.checked);
+  return {
+    chapters: Array.from(panel.querySelectorAll('[name="chapter"]:checked'), input => Number(input.value)),
+    itemPacks: Array.from(panel.querySelectorAll('[name="itemPack"]:checked'), input => input.value),
+    bestiary: checked("bestiary"),
+    includeArtwork: checked("artwork"),
+    locationScenes: checked("locationScenes"),
+    locationPins: checked("locationPins"),
+    journalArtwork: checked("journalArtwork"),
+    tables: checked("tables"),
+    checks: checked("checks"),
+    questTracker: checked("questTracker"),
+    adventureActors: checked("adventureActors"),
+    adventureItems: [
+      ["adventureAbilities", "adventure-abilities", readAdventureAbilities],
+      ["adventureRelics", "adventure-relics", readRelics]
+    ].filter(([name]) => checked(name))
+  };
+}
+
+async function reviewImport(key, book, selection) {
+  const core = key === "core";
+  const journals = core ? "journals" : "adventure";
+  const chapters = new Set(selection.chapters);
+  const warnings = [];
+  if (selection.locationPins) {
+    if (!hasPlaguescapeMap(MODULE)) warnings.push("GM map pins need the Plaguescape overview map.");
+    try {
+      for (const location of adventureLocations(book.contents).values()) chapters.add(location.chapter);
+    } catch (error) {
+      warnings.push(`Adventure map references · ${error.message}`);
+    }
+  }
+  if (selection.adventureActors && !source("core")?.path) {
+    warnings.push("Import the core PDF to resolve shared action blocks on adventure actors.");
+  }
+  const targets = new Set([
+    (chapters.size || selection.checks || selection.questTracker) && journals,
+    selection.tables && (core ? "tables" : "adventure-tables"),
+    selection.bestiary && "bestiary",
+    selection.locationScenes && "adventure-scenes",
+    selection.adventureActors && "adventure-actors",
+    ...selection.itemPacks,
+    ...selection.adventureItems.map(([, pack]) => pack)
+  ].filter(Boolean));
+  const rows = [];
+  for (const target of targets) {
+    const definition = ADVENTURE_PACKS[target] ?? CORE_PACKS[target];
+    const name = definition.name ?? `doomsong-core-${target}`;
+    const pack = game.packs.get(`world.${name}`);
+    const blocked = pack && (pack.locked || pack.documentName !== definition.type);
+    const action = blocked ? (pack.locked ? "Blocked by a locked pack" : "Blocked by a pack of a different type")
+      : pack ? "Add missing entries and refresh supported fields" : "Create compendium";
+    rows.push(`<li><strong>${escapeHTML(definition.label)}</strong> · ${action}</li>`);
+    if (target === journals && chapters.size && !blocked) {
+      const index = pack ? await pack.getIndex({ fields: [`flags.${MODULE}.chapter`] }) : [];
+      const existing = new Set([...index.values()].map(entry => entry.flags?.[MODULE]?.chapter));
+      const create = [...chapters].filter(chapter => !existing.has(chapter)).length;
+      rows.push(`<li>Chapter journals · ${create} new, ${chapters.size - create} to check for updates</li>`);
+    }
+  }
+  if (selection.locationPins) rows.push("<li>GM map pins · add missing pins to the Plaguescape overview</li>");
+  if (selection.journalArtwork && chapters.size) rows.push("<li>Journal illustrations · add missing images in selected chapters</li>");
+  if (selection.includeArtwork && (selection.bestiary || selection.itemPacks.length)) {
+    rows.push("<li>Item and creature artwork · fill missing default art where available</li>");
+  }
+  return foundry.applications.api.DialogV2.confirm({
+    window: { title: `Review ${BOOKS[key].title} import` },
+    content: `<ul>${rows.join("")}</ul>` +
+      (warnings.length ? `<ul>${warnings.map(warning => `<li>${escapeHTML(warning)}</li>`).join("")}</ul>` : "") +
+      "<p>The importer checks existing pages for edits during import and preserves customized text. Results report each phase separately.</p>",
+    yes: { label: "Import selected content" },
+    no: { label: "Back to selections" },
+    rejectClose: false
+  });
+}
+
+async function importSelected(app, retry = null) {
   if (importing) return;
-  const key = app.selectedBook;
+  const key = retry?.key ?? app.selectedBook;
   const book = source(key);
   const needsPDF = key === "adventure" ? book?.path !== LOCAL_ADVENTURE : !book?.path;
   const status = app.element.querySelector(".doomsong-import-status");
   const choice = app.element.querySelector('[name="book"]');
+  const retryButton = app.element.querySelector('[data-action="retry-import"]');
   const panel = app.element.querySelector(`[data-import-book="${key}"]`);
-  const file = panel.querySelector('[name="pdf"]')?.files[0];
-  const serverPath = panel.querySelector('[name="serverPDF"]')?.value.trim();
-  const selected = new Set(Array.from(panel.querySelectorAll('[name="chapter"]:checked'), input => Number(input.value)));
-  const itemPacks = Array.from(panel.querySelectorAll('[name="itemPack"]:checked'), input => input.value);
-  const bestiary = panel.querySelector('[name="bestiary"]')?.checked;
-  const includeArtwork = panel.querySelector('[name="artwork"]')?.checked;
-  const locationScenes = panel.querySelector('[name="locationScenes"]')?.checked;
-  const locationPins = panel.querySelector('[name="locationPins"]')?.checked;
-  const journalArtwork = panel.querySelector('[name="journalArtwork"]')?.checked;
-  const artChapters = journalArtwork ? new Set(selected) : new Set();
-  const tables = panel.querySelector('[name="tables"]')?.checked;
-  const checks = panel.querySelector('[name="checks"]')?.checked;
-  const questTracker = panel.querySelector('[name="questTracker"]')?.checked;
-  const adventureActors = panel.querySelector('[name="adventureActors"]')?.checked;
-  const adventureItems = [
-    ["adventureAbilities", "adventure-abilities", readAdventureAbilities],
-    ["adventureRelics", "adventure-relics", readRelics]
-  ].filter(([name]) => panel.querySelector(`[name="${name}"]`)?.checked);
+  const file = retry ? undefined : panel.querySelector('[name="pdf"]')?.files[0];
+  const serverPath = retry ? undefined : panel.querySelector('[name="serverPDF"]')?.value.trim();
+  const selection = retry?.selection ?? selectedImport(panel);
+  const { chapters, itemPacks, bestiary, includeArtwork, locationScenes, locationPins, journalArtwork,
+    tables, checks, questTracker, adventureActors, adventureItems } = selection;
+  const selected = new Set(chapters);
+  const artChapters = journalArtwork ? new Set(chapters) : new Set();
   if (needsPDF && !file && !serverPath) {
     status.textContent = `Select the ${BOOKS[key].title} PDF.`;
     return;
@@ -631,6 +781,7 @@ async function importSelected(app) {
   }
   importing = true;
   choice.disabled = true;
+  retryButton.disabled = true;
   try {
     if (needsPDF || (key === "adventure" && file)) {
       if (serverPath) {
@@ -645,14 +796,21 @@ async function importSelected(app) {
       return;
     }
 
+    if (!retry && !await reviewImport(key, book, selection)) return;
+    app.importRetry = null;
     const counts = [];
-    const failures = [];
+    const results = [];
+    const failures = new Set();
     const runPhase = async (label, work) => {
+      if (retry?.phases && !retry.phases.has(label) && label !== "Adventure map references") return;
+      const start = counts.length;
       try {
         await work();
+        if (label !== "Adventure map references") results.push(`${label} · ${counts.slice(start).join(", ") || "Complete"}`);
       } catch (error) {
         console.error(MODULE, label, error);
-        failures.push(`${label} — ${error.message}`);
+        failures.add(label);
+        results.push(`${label} · Failed · ${error.message}`);
       }
     };
     const url = key === "adventure" ? await privateAdventureURL() : pdfURL(book.path).href;
@@ -662,7 +820,10 @@ async function importSelected(app) {
       const progress = message => { status.textContent = message; };
       let locations;
       let sceneLocations = new Map();
-      if (key === "adventure" && (locationScenes || locationPins || tables)) await runPhase("Adventure map references", async () => {
+      const needsLocations = key === "adventure" && (locationScenes || locationPins || tables) &&
+        (!retry?.phases || ["Location scenes", "GM map pins", "Roll tables", "Adventure map references"]
+          .some(phase => retry.phases.has(phase)) || (locationPins && retry.phases.has("Chapter journals")));
+      if (needsLocations) await runPhase("Adventure map references", async () => {
         const mapped = adventureLocations(book.contents);
         sceneLocations = new Map([...mapped, ...supplementalLocations(book.contents).map(location => [location.page, location])]);
         locations = mapped;
@@ -671,16 +832,20 @@ async function importSelected(app) {
       let importedTables;
       if (locationPins && locations) for (const location of locations.values()) selected.add(location.chapter);
       if (selected.size) await runPhase("Chapter journals", async () => {
-        const { added, textPages, illustrations } = await createJournals(key, book, selected, pdf, status, artChapters, pdfjs);
-        counts.push(`${added} journals, ${textPages} text pages`);
+        const { added, textPages, refreshed, preserved, illustrations } = await createJournals(key, book, selected, pdf, status, artChapters, pdfjs);
+        counts.push(`${added} new journals, ${textPages} new text pages`);
+        if (refreshed) counts.push(`${refreshed} text pages refreshed`);
+        if (preserved) counts.push(`${preserved} customized or illustrated pages preserved`);
         if (journalArtwork) counts.push(`${illustrations} inline journal illustrations`);
       });
-      if (locationScenes && locations) await runPhase("Location scenes", async () => {
+      if (locationScenes) await runPhase("Location scenes", async () => {
+        if (!locations) throw new Error("Adventure map references are unavailable.");
         const pack = await getPack("adventure-scenes");
         const count = await createAdventureScenes(pdf, sceneLocations, pack, MODULE, `${storage()}/adventure-maps`, progress);
         counts.push(`${count} location scenes`);
       });
       if (tables) await runPhase("Roll tables", async () => {
+        if (key === "adventure" && !locations) throw new Error("Adventure map references are unavailable.");
         const pack = await getPack(key === "core" ? "tables" : "adventure-tables");
         const parsed = key === "core" ? await readCoreTables(pdf, progress)
           : await readAdventureTables(pdf, sceneLocations, progress);
@@ -714,7 +879,8 @@ async function importSelected(app) {
         });
       }
       const journalPack = game.packs.get(`world.${key === "core" ? "doomsong-core-journals" : ADVENTURE_JOURNALS}`);
-      if (journalPack && !journalPack.locked && (selected.size || tables || locationScenes)) await runPhase("Journal links", async () => {
+      if (journalPack && (selected.size || tables || locationScenes)) await runPhase("Journal links", async () => {
+        if (journalPack.locked) throw new Error("Unlock the journal compendium before refreshing links.");
         const tablePack = game.packs.get(`world.${key === "core" ? "doomsong-core-tables" : ADVENTURE_PACKS["adventure-tables"].name}`);
         if (importedTables) links.push(...importedTables.links);
         else if (tablePack) {
@@ -736,7 +902,8 @@ async function importSelected(app) {
         }
         await addJournalReferences(journalPack, book, links);
       });
-      if (locationPins && locations) await runPhase("GM map pins", async () => {
+      if (locationPins) await runPhase("GM map pins", async () => {
+        if (!locations) throw new Error("Adventure map references are unavailable.");
         const journalPack = game.packs.get(`world.${ADVENTURE_JOURNALS}`);
         if (!journalPack) throw new Error("Import the regional journals before creating map pins.");
         const scene = await ensureGMPlaguescapeScene(MODULE);
@@ -767,17 +934,30 @@ async function importSelected(app) {
       }
       if (key === "core" && (checks || itemPacks.includes("abilities"))) await runPhase("Firebomb reference link", linkFirebombReference);
     });
-    const added = counts.length ? `Import results · ${counts.join(", ")}.` : "";
-    status.textContent = [added, ...failures].filter(Boolean).join("\n");
-    if (failures.length) ui.notifications.warn(status.textContent);
-    else ui.notifications.info(status.textContent);
+    if (failures.size) {
+      // Rebuild cross-references after a retried content phase succeeds.
+      if (failures.has("Chapter journals") || failures.has("Roll tables") || failures.has("Location scenes")) {
+        failures.add("Journal links");
+      }
+      if (locationPins && failures.has("Adventure map references")) failures.add("Chapter journals");
+      if (key === "core" && (checks || itemPacks.includes("abilities")) &&
+          (failures.has("Check reference") || failures.has(ITEM_PACKS.abilities))) failures.add("Firebomb reference link");
+      app.importRetry = { key, selection, phases: failures };
+    }
+    status.textContent = results.join("\n") || "No import phases ran.";
+    app.importReport = { key, text: status.textContent };
+    if (failures.size) ui.notifications.warn("Some selections failed. See the importer for details.");
+    else ui.notifications.info("Import complete. See the importer for results.");
   } catch (error) {
     console.error(MODULE, error);
+    if (!needsPDF && !file) app.importRetry = retry ?? { key, selection, phases: null };
     status.textContent = error.message;
+    app.importReport = { key, text: status.textContent };
     ui.notifications.error(error.message);
   } finally {
     importing = false;
     choice.disabled = false;
+    app.updateRetryButton();
   }
 }
 
@@ -798,6 +978,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       buttons: [
         { action: "import", label: "Import selected content", default: true,
           callback: (_event, _button, app) => importSelected(app) },
+        { action: "retry-import", label: "Retry failed selections",
+          callback: (_event, _button, app) => app.importRetry && importSelected(app, app.importRetry) },
         { action: "read", label: "Open reader", callback: (_event, _button, app) =>
           openBook(app.selectedBook).catch(error => ui.notifications.error(error.message)) }
       ]
@@ -832,6 +1014,13 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     this.selectBook(this.selectedBook);
   }
 
+  updateRetryButton() {
+    const button = this.element?.querySelector('[data-action="retry-import"]');
+    if (!button) return;
+    button.hidden = this.importRetry?.key !== this.selectedBook;
+    button.disabled = button.hidden || importing;
+  }
+
   selectBook(key) {
     this.selectedBook = key;
     if (!this.rendered) return;
@@ -850,7 +1039,9 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       key === "adventure" && (!uploaded || localFile) ? "Load private PDF" :
         uploaded ? "Import selected content" : serverPath ? "Use server PDF" : "Upload PDF";
     this.element.querySelector('button[data-action="read"]').disabled = !uploaded;
-    this.element.querySelector(".doomsong-import-status").textContent = "";
+    this.element.querySelector(".doomsong-import-status").textContent =
+      this.importReport?.key === key ? this.importReport.text : "";
+    this.updateRetryButton();
   }
 }
 

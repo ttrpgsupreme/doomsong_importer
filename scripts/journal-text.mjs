@@ -1,7 +1,7 @@
 import { cleanText, escapeHTML, joinRuns, textRuns } from "./pdf-text.mjs";
-import { abscessExits, positionedLines } from "./book-tables.mjs";
+import { abscessExits, positionedLines, randomLoot } from "./book-tables.mjs";
 
-export const JOURNAL_TEXT_VERSION = 2;
+export const JOURNAL_TEXT_VERSION = 3;
 
 const BROKEN_WORDS = new Map([
   ["Suf fering", "Suffering"], ["Bluf f", "Bluff"], ["Ef fects", "Effects"],
@@ -65,6 +65,36 @@ function abscessGrid(runs) {
   }</tr></thead><tbody>${faces.map((face, row) => `<tr><th scope="row">${face}</th>${
     exits.slice(row * 6, row * 6 + 6).map(exit => `<td>${escapeHTML(cleanedJournalText(exit.text))}</td>`).join("")
   }</tr>`).join("")}</tbody></table>`;
+}
+
+function lootGrid(runs) {
+  const loot = randomLoot(runs);
+  if (loot.length !== 216) return "";
+  const results = new Map(loot.map(row => [row.range[0], row.text]));
+  const entries = loot.filter(row => Math.floor(row.range[0] / 100) === 1);
+  return '<table><caption>Random Loot</caption><thead><tr><th scope="col">d66</th>' +
+    '<th scope="col">1–2</th><th scope="col">3–4</th><th scope="col">5–6</th></tr></thead><tbody>' +
+    entries.map(({ range: [roll] }) => {
+      const face = roll % 100;
+      const cells = [100, 300, 500].map(offset => `<td>${escapeHTML(results.get(offset + face))}</td>`).join("");
+      return `<tr><th scope="row">${face}</th>${cells}</tr>`;
+    }).join("") + "</tbody></table>";
+}
+
+function licebornTable(runs) {
+  const cells = [[60, 182], [182, 305], [305, 440]].map(([left, right]) => {
+    const entries = runs.filter(run => run.x >= left && run.x < right && run.height < 8);
+    return positionedLines(entries).map(({ y }) => {
+      const line = entries.filter(run => Math.abs(run.y - y) < 1.6).sort((a, b) => a.x - b.x);
+      if (!/^[a-z]$/i.test(line[0]?.text) || !line[1]?.text.endsWith(".")) return "";
+      const name = line[0].text + line[1].text.replaceAll(" ", "");
+      return `<strong>${escapeHTML(name)}</strong> ${escapeHTML(line.slice(2).map(run => run.text).join(" "))}`;
+    });
+  });
+  if (!cells[0].length || cells.some(column => column.length !== cells[0].length || column.includes(""))) return "";
+  return '<table><caption>Liceborn</caption><tbody>' +
+    cells[0].map((_, row) => `<tr>${cells.map(column => `<td>${column[row]}</td>`).join("")}</tr>`).join("") +
+    "</tbody></table>";
 }
 
 function effectCards(runs, number) {
@@ -142,7 +172,7 @@ export function journalSections(chapter, end) {
 
 export function pageTextHTML(content, number, width, legacy = false, checkColumns = false, version = JOURNAL_TEXT_VERSION, adventure = false) {
   const raw = textRuns(content);
-  const revised = !legacy && version >= JOURNAL_TEXT_VERSION;
+  const revised = !legacy && version >= 2;
   const hasEncounterRail = revised && adventure && encounterRail(raw, width);
   let runs = raw.filter((run, index, all) => {
     const pageNumber = /^\d+$/.test(run.text) && Number(run.text) === number - 2;
@@ -165,6 +195,14 @@ export function pageTextHTML(content, number, width, legacy = false, checkColumn
     if (!heading) continue;
     heading.text = run.text + heading.text;
     runs.splice(runs.indexOf(run), 1);
+  }
+  if (revised && version >= 3 && adventure && number === 291) {
+    const table = licebornTable(runs);
+    if (table) return table;
+  }
+  if (revised && version >= 3 && adventure && number === 339) {
+    const table = lootGrid(runs);
+    if (table) return table;
   }
   let structured = "";
   if (revised && checkColumns) {
