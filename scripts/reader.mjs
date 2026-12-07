@@ -12,14 +12,14 @@ export function viewerURL(path, page = 1) {
   return `${route}?file=${encodeURIComponent(source.protocol === "blob:" ? source.href : source.pathname)}#page=${page}&zoom=page-width`;
 }
 
-export function readerPage(anchor, path, pageCount) {
+export function readerPage(anchor, path, pageCount = Infinity) {
   const expected = new URL(viewerURL(path), document.baseURI);
   const target = URL.parse(anchor.href, document.baseURI);
   if (target?.origin !== expected.origin || target.pathname !== expected.pathname) return null;
   const file = target.searchParams.get("file");
   if (!file || URL.parse(file, target)?.href !== pdfURL(path).href) return null;
   const page = Number(new URLSearchParams(target.hash.slice(1)).get("page"));
-  return Number.isInteger(page) && page >= 1 && page <= pageCount ? page : null;
+  return Number.isSafeInteger(page) && page >= 1 && page <= pageCount ? page : null;
 }
 
 let reader;

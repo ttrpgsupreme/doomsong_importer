@@ -5,11 +5,30 @@ const chapters = [
   "Painyme", "Allies & Adversaries", "Flora", "Miscellaneous"
 ];
 
-async function readBookmark(pdf, entry) {
-  const destination = typeof entry.dest === "string" ? await pdf.getDestination(entry.dest) : entry.dest;
-  const target = destination?.[0];
-  const page = Number.isInteger(target) ? target + 1 : target ? (await pdf.getPageIndex(target)) + 1 : null;
-  if (!page || page > pdf.numPages) throw new Error(`Cannot locate the bookmark for ${entry.title.trim()}.`);
+function chapterBookmarks(outline, titles) {
+  const start = outline.findIndex((entry, index) => entry.title.trim() === titles[0] &&
+    titles.every((title, offset) => outline[index + offset]?.title.trim() === title));
+  if (start !== -1) return outline.slice(start, start + titles.length);
+  for (const entry of outline) {
+    const chapters = chapterBookmarks(entry.items ?? [], titles);
+    if (chapters) return chapters;
+  }
+}
+
+async function readBookmark(pdf, entry, { optional = false } = {}) {
+  let page;
+  try {
+    const destination = typeof entry.dest === "string" ? await pdf.getDestination(entry.dest) : entry.dest;
+    const target = destination?.[0];
+    page = Number.isInteger(target) ? target + 1 : target ? (await pdf.getPageIndex(target)) + 1 : null;
+  } catch (error) {
+    if (optional) return null;
+    throw error;
+  }
+  if (!Number.isSafeInteger(page) || page < 1 || page > pdf.numPages) {
+    if (optional) return null;
+    throw new Error(`Cannot locate the bookmark for ${entry.title.trim()}.`);
+  }
   const sections = [];
   for (const child of entry.items ?? []) {
     if (child.title.trim() && child.title.trim() !== "-") sections.push(await readBookmark(pdf, child));
@@ -18,20 +37,17 @@ async function readBookmark(pdf, entry) {
 }
 
 export async function readContents(pdf) {
-  const outline = await pdf.getOutline();
-  const core = outline?.flatMap(entry => entry.items ?? [])
-    .find(entry => entry.title.trim() === "Doomsong Corebook.pdf");
-  if (!core || pdf.numPages !== 307 ||
-      !chapters.every((title, index) => core.items[index]?.title.trim() === title)) {
-    throw new Error("Choose the 307-page Doomsong core rulebook PDF.");
-  }
+  const outline = await pdf.getOutline() ?? [];
+  const core = chapterBookmarks(outline, chapters);
+  if (!core) throw new Error("Could not find the Doomsong core rulebook chapter bookmarks. Choose a PDF with the book’s bookmarks intact.");
 
   const result = [{ title: "Front Matter", page: 1, sections: [{ title: "Contents", page: 6, sections: [] }] }];
-  for (const entry of core.items.slice(0, chapters.length)) result.push(await readBookmark(pdf, entry));
+  for (const entry of core) result.push(await readBookmark(pdf, entry));
   const index = result.at(-1).sections.find(section => section.title === "Index");
   const continuation = outline.find(entry => entry.title.trim() === "Doomsong Missing Index Page.pdf");
   if (index && continuation) {
-    index.sections.push({ ...await readBookmark(pdf, continuation), title: "Index (continued)" });
+    const page = await readBookmark(pdf, continuation, { optional: true });
+    if (page) index.sections.push({ ...page, title: "Index (continued)" });
   }
   return result;
 }
@@ -64,16 +80,13 @@ async function adventureLocations(pdf, start, end) {
 }
 
 export async function readAdventureContents(pdf) {
-  const outline = await pdf.getOutline();
-  const book = outline?.find(entry => entry.title.trim() === "Lord Have Mercy Upon Us.pdf");
+  const outline = await pdf.getOutline() ?? [];
   const chapterNames = ["Introduction", "The Plaguescape", "Important Characters", "Denizens", "Profane Relics"];
-  if (pdf.numPages !== 348 || !book ||
-      !chapterNames.every((name, index) => book.items[index]?.title.trim() === name)) {
-    throw new Error("Choose the 348-page Lord Have Mercy Upon Us PDF.");
-  }
+  const book = chapterBookmarks(outline, chapterNames);
+  if (!book) throw new Error("Could not find the Lord Have Mercy Upon Us chapter bookmarks. Choose a PDF with the book’s bookmarks intact.");
 
   const contents = [{ title: "Front Matter", page: 1, sections: [{ title: "Contents", page: 10, sections: [] }] }];
-  for (const bookmark of book.items) {
+  for (const bookmark of book) {
     const chapter = await readBookmark(pdf, bookmark);
     if (chapter.title !== "The Plaguescape") {
       contents.push(chapter);
@@ -91,13 +104,15 @@ export async function readAdventureContents(pdf) {
   }
 
   const index = outline.find(entry => entry.title.startsWith("LHMUU Index"));
-  if (index) {
-    const chapter = { ...await readBookmark(pdf, index), title: "Index" };
+  const indexChapter = index && await readBookmark(pdf, index, { optional: true });
+  if (indexChapter) {
     const continued = outline.find(entry => entry.title.startsWith("LHMUU Missing Index"));
-    if (continued) chapter.sections.push({ ...await readBookmark(pdf, continued), title: "Index (continued)" });
-    contents.push(chapter);
+    const page = continued && await readBookmark(pdf, continued, { optional: true });
+    if (page) indexChapter.sections.push({ ...page, title: "Index (continued)" });
+    contents.push({ ...indexChapter, title: "Index" });
   }
   const endpapers = outline.find(entry => entry.title.trim() === "Lord Have Mercy Upon Us ENDPAGES.pdf");
-  if (endpapers) contents.push({ ...await readBookmark(pdf, endpapers), title: "Endpapers" });
+  const endChapter = endpapers && await readBookmark(pdf, endpapers, { optional: true });
+  if (endChapter) contents.push({ ...endChapter, title: "Endpapers" });
   return contents;
 }

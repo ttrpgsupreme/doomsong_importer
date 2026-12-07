@@ -12,6 +12,8 @@ In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [re
 
 Before a book import, the review shows which packs will be created or checked for updates, how many selected chapter journals already exist, and any locked packs or missing dependencies detected. After an import, the results list each phase. Use **Retry failed selections** in the same importer window after correcting an error. The retry uses the original selections and reruns failed phases plus any affected cross-references.
 
+The core and adventure importers identify the books by their chapter bookmarks. PDFs can have different total page counts. Keep the chapter bookmarks intact. Map crops and some structured imports still expect the published layout and page positions.
+
 ## Import the core rulebook
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
@@ -53,7 +55,7 @@ Item notes link back to the source page. The artwork option also crops item illu
 ## Import Lord Have Mercy Upon Us
 
 1. Go to **Configure Settings → Module Settings → Doomsong Lord Have Mercy Upon Us Import** and click **Open Importer**. Both book settings open the same window. Use the **Book** selector to switch between them.
-2. Select the 348-page *Lord Have Mercy Upon Us* PDF and click **Load private PDF**. Then select chapters or regions and click **Import selected content**.
+2. Select your *Lord Have Mercy Upon Us* PDF and click **Load private PDF**. Then select chapters or regions and click **Import selected content**.
 3. Find the adventure's journal and **Location Scenes** compendiums under **Compendium Packs → Lord Have Mercy Upon Us**. Use Foundry's **Import Entry** command to copy a location scene into your world.
 
 The adventure PDF stays in the GM’s browser storage. Select the file again when using a different browser or GM account, or after clearing browser data. Adventure source links open the private PDF in the reader. If an older importer uploaded the adventure PDF, remove that server copy through your Foundry host’s file manager. Generated map and journal images still use Foundry file storage and can be opened by anyone with their direct URLs.

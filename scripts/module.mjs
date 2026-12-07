@@ -29,11 +29,11 @@ const MODULE = "doomsong_importer";
 const BOOKS = {
   core: {
     setting: "coreBook", file: "doomsong-core.pdf", title: "Doomsong Core Rulebook",
-    menu: "Doomsong Core Import", pageCount: 307, firstNumberedPage: 6, read: readContents
+    menu: "Doomsong Core Import", firstNumberedPage: 6, read: readContents
   },
   adventure: {
     setting: "lordHaveMercyBook", file: "lord-have-mercy-upon-us.pdf", title: "Lord Have Mercy Upon Us",
-    menu: "Doomsong Lord Have Mercy Upon Us Import", pageCount: 348, firstNumberedPage: 10, read: readAdventureContents
+    menu: "Doomsong Lord Have Mercy Upon Us Import", firstNumberedPage: 10, read: readAdventureContents
   }
 };
 const source = key => game.settings.get(MODULE, BOOKS[key].setting);
@@ -61,8 +61,8 @@ let organizingCorePacks;
 async function openBook(key, page = 1) {
   if (!Object.hasOwn(BOOKS, key)) return;
   const definition = BOOKS[key];
-  if (!Number.isSafeInteger(page) || page < 1 || page > definition.pageCount) return;
   const book = source(key);
+  if (!Number.isSafeInteger(page) || page < 1 || page > (book?.pageCount ?? Infinity)) return;
   if (!book?.path) throw new Error(`Upload ${definition.title} before opening its reader.`);
   const path = key === "adventure" ? await privateAdventureURL() : book.path;
   await openReader(path, page, {
@@ -71,12 +71,19 @@ async function openBook(key, page = 1) {
   });
 }
 
+function readBook(key, options) {
+  return withPDF(options, async pdf => ({
+    contents: await BOOKS[key].read(pdf),
+    pageCount: pdf.numPages
+  }));
+}
+
 async function uploadBook(key, file) {
   const definition = BOOKS[key];
-  const contents = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, definition.read);
+  const book = await readBook(key, { data: new Uint8Array(await file.arrayBuffer()) });
   if (key === "adventure") {
     await savePrivateAdventure(file);
-    await game.settings.set(MODULE, definition.setting, { path: LOCAL_ADVENTURE, contents });
+    await game.settings.set(MODULE, definition.setting, { ...book, path: LOCAL_ADVENTURE });
     return;
   }
   const picker = foundry.applications.apps.FilePicker;
@@ -92,15 +99,15 @@ async function uploadBook(key, file) {
     const size = (file.size / 1_000_000).toFixed(1);
     throw new Error(`Foundry could not upload the ${size} MB PDF. Check your host’s upload limit and file permissions, or select a PDF already on the server.`);
   }
-  await game.settings.set(MODULE, definition.setting, { path: uploaded.path, contents });
+  await game.settings.set(MODULE, definition.setting, { ...book, path: uploaded.path });
 }
 
 async function useServerBook(key, path) {
   const definition = BOOKS[key];
   const url = pdfURL(path);
   if (!/\.pdf$/i.test(url.pathname)) throw new Error("Select a PDF from Foundry’s data storage.");
-  const contents = await withPDF({ url: url.href }, definition.read);
-  await game.settings.set(MODULE, definition.setting, { path, contents });
+  const book = await readBook(key, { url: url.href });
+  await game.settings.set(MODULE, definition.setting, { ...book, path });
 }
 
 function sectionLinks(sections, path) {
@@ -850,7 +857,7 @@ async function importSelected(app, retry = null) {
         const pack = await getPack(key === "core" ? "tables" : "adventure-tables");
         const parsed = key === "core" ? await readCoreTables(pdf, progress)
           : await readAdventureTables(pdf, sceneLocations, progress);
-        importedTables = await createBookTables(pack, parsed, MODULE, key, bookReference, progress);
+        importedTables = await createBookTables(pack, parsed, MODULE, key, bookReference, progress, { pageCount: pdf.numPages });
         counts.push(`${importedTables.added} roll tables`);
         if (key === "core") await ensureCharacterMacro();
       });
@@ -1092,7 +1099,7 @@ Hooks.once("ready", () => {
     const legacyPath = adventure?.path && adventure.path !== LOCAL_ADVENTURE
       ? adventure.path : `${storage()}/${BOOKS.adventure.file}`;
     const privatePage = Number(href.match(/^#doomsong-adventure-page=(\d+)$/)?.[1]) ||
-      readerPage(anchor, legacyPath, BOOKS.adventure.pageCount);
+      readerPage(anchor, legacyPath, adventure?.pageCount);
     if (privatePage) {
       event.preventDefault();
       event.stopPropagation();
@@ -1113,7 +1120,7 @@ Hooks.once("ready", () => {
       return;
     }
     const core = source("core");
-    const page = core?.path && readerPage(anchor, core.path, BOOKS.core.pageCount);
+    const page = core?.path && readerPage(anchor, core.path, core.pageCount);
     if (page) {
       event.preventDefault();
       event.stopPropagation();

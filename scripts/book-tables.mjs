@@ -312,14 +312,14 @@ function resultReference(text, pageLink) {
   return source ? pageLink(source[1].toLowerCase(), Number(source[2]) + 2, text) : "";
 }
 
-function resultHTML(row, book, pageLink, targets) {
+function resultHTML(row, book, pageLink, targets, pageCount) {
   const references = [];
   const text = escapeHTML(row.text).replace(/\b(lh|ds):(\d+)\b/gi, match => resultReference(match, pageLink));
   if (book === "core") {
     const seen = new Set();
     for (const match of row.text.matchAll(/\bp\.\s*(\d+)\b/g)) {
       const page = Number(match[1]) + 2;
-      if (seen.has(page) || page < 6 || page > 307) continue;
+      if (seen.has(page) || page < 6 || page > pageCount) continue;
       seen.add(page);
       const candidates = targets.get(page) ?? [];
       const context = row.text.slice(Math.max(0, match.index - 70), match.index).toLowerCase();
@@ -333,7 +333,7 @@ function resultHTML(row, book, pageLink, targets) {
   return `<p>${text}</p>${references.length ? `<p>${references.join(" · ")}</p>` : ""}`;
 }
 
-export async function createBookTables(pack, tables, moduleId, book, sourceLink, progress) {
+export async function createBookTables(pack, tables, moduleId, book, sourceLink, progress, { pageCount = Infinity } = {}) {
   const entries = await pack.getIndex({ fields: [`flags.${moduleId}.pdfTable`] });
   const ids = new Map(entries.map(entry => [entry.flags?.[moduleId]?.pdfTable, entry._id]));
   const targets = new Map();
@@ -366,7 +366,7 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
       results: table.rows.map(row => {
         const name = row.source || row.text.length < 66 ? row.text : row.text.split(/\.(?: |$)/)[0].slice(0, 65);
         return { type: "text", weight: 1, range: row.range, name,
-          description: resultHTML(row, book, sourceLink, targets) };
+          description: resultHTML(row, book, sourceLink, targets, pageCount) };
       })
     });
   }
