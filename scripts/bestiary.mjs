@@ -108,13 +108,13 @@ function statsFor(runs, heading, name) {
 
 function creatureFolder(page) {
   if (page <= 227) return "Humans";
-  if (page <= 231) return "Animalia & Familiars";
+  if (page <= 231) return "Beasts & Familiars";
   if (page >= 245 && page <= 249) return "Laceworkers";
-  if (page === 251) return "Mannekin";
+  if (page === 251) return "Mannekins";
   if (page >= 263 && page <= 267) return "Opiri";
   if (page >= 273 && page <= 279) return "Unquiet Dead";
   if (page === 281) return "Ylfe";
-  return "Creatures of Painyme";
+  return "Creatures";
 }
 
 function fullBlocks(runs, page) {

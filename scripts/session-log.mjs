@@ -1,24 +1,23 @@
 import { escapeHTML } from "./pdf-text.mjs";
-import { dayLabel, moonForDay, seasonForWeek, dayToDate } from "./painyme-time.mjs";
 
 const MODULE = "doomsong_importer";
 let pending = Promise.resolve();
 
 async function dayJournal(day) {
-  const existing = game.journal.find(entry => entry.getFlag(MODULE, "painymeSessionLog") === day);
+  const existing = game.journal.find(entry => entry.getFlag(MODULE, "sessionLogDay") === day);
   if (existing) return existing;
   const folder = game.folders.find(f => f.type === "JournalEntry" && !f.folder && f.name === "Session Log") ??
     await foundry.documents.Folder.create({ name: "Session Log", type: "JournalEntry" });
-  const moon = moonForDay(day);
-  const context = [seasonForWeek(dayToDate(day).month), moon.phase, moon.name].filter(Boolean).join(" · ");
-  const content = `<p><strong>${escapeHTML(dayLabel(day))}</strong><br>${escapeHTML(context)}</p>` +
+  const date = doomsong.time.dateAt(doomsong.time.timeOf(day));
+  const title = `${date.dayLabel}, ${date.year}`;
+  const content = `<p><strong>${escapeHTML(title)}</strong></p>` +
     "<h2>Party and location</h2><p></p><h2>What happened</h2><p></p>" +
     "<h2>NPCs, clues and discoveries</h2><p></p><h2>Consequences and next steps</h2><p></p>";
   return foundry.documents.JournalEntry.create({
-    name: dayLabel(day), folder: folder.id,
+    name: title, folder: folder.id,
     ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
     pages: [{ name: "Session Notes", type: "text", text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content } }],
-    flags: { [MODULE]: { painymeDay: day, painymeSessionLog: day } }
+    flags: { [MODULE]: { sessionLogDay: day } }
   });
 }
 
@@ -32,7 +31,7 @@ export function resultText(result) {
 export function latestRecord(day, match) {
   let latest;
   for (const journal of game.journal) {
-    const date = journal.getFlag(MODULE, "painymeSessionLog");
+    const date = journal.getFlag(MODULE, "sessionLogDay");
     if (!Number.isSafeInteger(date) || date > day || !journal.visible) continue;
     for (const page of journal.pages) {
       const record = page.getFlag(MODULE, "campaignRecord");

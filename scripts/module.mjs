@@ -10,7 +10,6 @@ import { BESTIARY, readBestiary } from "./bestiary.mjs";
 import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { createBookTables, positionedLines, readAdventureTables, readBookRuns, readCoreTables } from "./book-tables.mjs";
-import { CALENDAR_PDF_SETTING, registerCalendarArtworkImporter } from "./calendar-art.mjs";
 import { ensureCharacterMacro } from "./character-macro.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
@@ -21,6 +20,7 @@ import { insertJournalIllustrations, saveJournalIllustrations } from "./journal-
 import { withPDF } from "./pdf-source.mjs";
 import { LOCAL_ADVENTURE, privateAdventureURL, savePrivateAdventure } from "./private-adventure.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
+import { itemData, npcActions, npcTraits } from "./current-system.mjs";
 import { ensureGMPlaguescapeScene, hasPlaguescapeMap, registerPlaguescapeImporter } from "./plaguescape.mjs";
 import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
 import { openWebPStore } from "./scene-assets.mjs";
@@ -39,14 +39,17 @@ const BOOKS = {
 const source = key => game.settings.get(MODULE, BOOKS[key].setting);
 const storage = () => `worlds/${game.world.id}/${MODULE}`;
 const CORE_PACKS = {
-  journals: { label: "Doomsong Core Rulebook", type: "JournalEntry" },
-  bestiary: { label: BESTIARY, type: "Actor" },
-  tables: { label: "Doomsong Life Path Roll Tables", type: "RollTable" },
-  ...Object.fromEntries(Object.entries(ITEM_PACKS).map(([key, label]) => [key, { label, type: "Item" }]))
-};
-const CALENDAR_PACKS = {
-  "painyme-journals": { name: "doomsong-painyme-journals", label: "Painyme Journals", type: "JournalEntry" },
-  "painyme-weather": { name: "doomsong-painyme-weather", label: "Painyme Weather", type: "RollTable" }
+  equipment: { label: ITEM_PACKS.equipment, type: "Item" },
+  traits: { label: "Traits", type: "Item" },
+  conditions: { label: "Conditions & Injuries", type: "Item" },
+  abilities: { label: ITEM_PACKS.abilities, type: "Item" },
+  occult: { label: ITEM_PACKS.occult, type: "Item" },
+  heresy: { label: "The Traitor Gods", type: "JournalEntry" },
+  tables: { label: "Tables", type: "RollTable" },
+  bestiary: { label: "Bestiary", type: "Actor" },
+  scenes: { label: "Scenes", type: "Scene" },
+  adventures: { label: "Adventures", type: "Adventure" },
+  journals: { label: "Doomsong Core Rulebook", type: "JournalEntry" }
 };
 const ADVENTURE_PACKS = {
   adventure: { name: ADVENTURE_JOURNALS, label: BOOKS.adventure.title, type: "JournalEntry" },
@@ -127,10 +130,10 @@ function bookReference(code, page, label) {
   return book?.path ? readerLink(book.path, page, label) : escapeHTML(label);
 }
 
-async function compendiumFolder(name) {
+async function compendiumFolder(name, data = {}) {
   const existing = game.folders.find(folder => folder.type === "Compendium" && !folder.folder &&
     folder.name.toLowerCase() === name.toLowerCase());
-  return existing ?? foundry.documents.Folder.create({ name, type: "Compendium" });
+  return existing ?? foundry.documents.Folder.create({ name, type: "Compendium", ...data });
 }
 
 async function organizeExistingCorePacks() {
@@ -139,22 +142,69 @@ async function organizeExistingCorePacks() {
     return pack?.documentName === type ? [pack] : [];
   });
   if (!packs.length) return;
-  const folder = await compendiumFolder("Doomsong Core");
-  for (const pack of packs) await pack.setFolder(folder);
+  for (const pack of packs) await pack.setFolder(await compendiumFolder(
+    pack.collection.endsWith("-journals") ? "Doomsong PDF References" : "Doomsong"
+  ));
+}
+
+let copyingContent = false;
+
+async function copyContentLayout() {
+  if (!game.user.isGM || copyingContent) return;
+  const keys = Object.keys(CORE_PACKS).filter(key => key !== "journals");
+  const sources = keys.map(key => game.packs.get(`doomsong-content.${key}`));
+  if (sources.some(pack => !pack)) {
+    return ui.notifications.warn("Enable the supplied Doomsong Core Book Content module in this world first.");
+  }
+  copyingContent = true;
+  try {
+    const folder = await compendiumFolder("Doomsong", { sorting: "m", color: "#3a0f0c" });
+    let copied = 0;
+    for (const [index, key] of keys.entries()) {
+      const name = `doomsong-core-${key}`;
+      const { label, type } = CORE_PACKS[key];
+      const source = sources[index];
+      if (source.documentName !== type) throw new Error(`Unexpected document type in ${source.title}.`);
+      let pack = game.packs.get(`world.${name}`);
+      if (!pack) {
+        pack = await foundry.documents.collections.CompendiumCollection.createCompendium(
+          { ...source.metadata, name, label, type }, { source: source.collection });
+        copied++;
+      }
+      if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
+      await pack.setFolder(folder);
+      await pack.configure({ sort: (index + 1) * CONST.SORT_INTEGER_DENSITY });
+    }
+    ui.notifications.info(`Doomsong layout ready. Copied ${copied} compendiums from the local content module.`);
+  } catch (error) {
+    console.error(MODULE, error);
+    ui.notifications.error(error.message);
+  } finally {
+    copyingContent = false;
+  }
+}
+
+class ContentLayoutDialog extends foundry.applications.api.DialogV2 {
+  constructor() {
+    super({
+      window: { title: "Doomsong compendium layout" },
+      content: "<p>Copy missing compendiums from the enabled Doomsong Core Book Content module into this world. Existing compendiums are kept and sorted into the Doomsong folder.</p>",
+      buttons: [{ action: "copy", label: "Copy compendiums", default: true, callback: copyContentLayout }]
+    });
+  }
 }
 
 async function getPack(key) {
   await organizingCorePacks;
   const adventure = ADVENTURE_PACKS[key];
-  const calendar = CALENDAR_PACKS[key];
-  const { name, label, type } = adventure ?? calendar ?? { name: `doomsong-core-${key}`, ...CORE_PACKS[key] };
+  const { name, label, type } = adventure ?? { name: `doomsong-core-${key}`, ...CORE_PACKS[key] };
   const pack = game.packs.get(`world.${name}`) ??
     await foundry.documents.collections.CompendiumCollection.createCompendium({
       name, label, type, ownership: { PLAYER: "NONE" }
     });
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
-  await pack.setFolder(await compendiumFolder(calendar ? "Calendar of Painyme" : adventure ? BOOKS.adventure.title : "Doomsong Core"));
+  await pack.setFolder(await compendiumFolder(adventure ? BOOKS.adventure.title : key === "journals" ? "Doomsong PDF References" : "Doomsong"));
   return pack;
 }
 
@@ -452,9 +502,9 @@ async function linkFirebombReference() {
   const ability = (await abilities.getIndex()).find(row => row.name === "Phlegethary");
   if (!reference || !ability) return;
   const item = await abilities.getDocument(ability._id);
-  const notes = item.system.notes ?? "";
+  const notes = item.system.description ?? "";
   if (notes.includes(reference.uuid)) return;
-  await item.update({ "system.notes": `${notes}<p>@UUID[${reference.uuid}]{Firebomb effect lookup}</p>` });
+  await item.update({ "system.description": `${notes}<p>@UUID[${reference.uuid}]{Firebomb effect lookup}</p>` });
 }
 
 let rollingOmen = false;
@@ -498,7 +548,6 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
   const actors = [];
   const actorUpdates = [];
   let updatedActions = 0;
-  let updatedMotives = 0;
   let updatedDescriptions = 0;
   for (const creature of creatures) {
     const { name, page, folder, stats: [toughness, footing] } = creature;
@@ -507,33 +556,27 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
         `<p>${readerLink(book.path, creature.descriptionPage, `Description source, p. ${creature.descriptionPage - 2}`)}</p>`
       : "";
     const id = `${page}:${name}`;
-    const entry = existing.get(id);
+    const entry = existing.get(id) ?? (core ? entries.find(row => !row.flags?.[MODULE]?.creature &&
+      row.name.toLowerCase() === name.toLowerCase()) : undefined);
     const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
     const img = artwork && defaultImage ? await artwork(creature) : undefined;
     const base = byName.get(creature.inherits?.toLowerCase());
-    const moves = {};
-    for (const { act, name, text } of [...(base?.moves ?? []), ...creature.moves]) {
-      moves[act] ??= {};
-      moves[act][foundry.utils.randomID()] = { name, text };
-    }
+    const moves = npcActions([...(base?.moves ?? []), ...creature.moves]);
     if (entry) {
       const changes = {};
       if (img) changes.img = img;
-      if (description || creature.wants || creature.hates || (!core && Object.keys(moves).length)) {
+      if (description || (!core && moves.length)) {
         const actor = await pack.getDocument(entry._id);
-        const missing = ["wants", "hates"].filter(key => creature[key] && !actor.system[key]?.trim());
-        for (const key of missing) changes[`system.${key}`] = creature[key];
-        if (missing.length) updatedMotives++;
         const previous = actor.getFlag(MODULE, "bookDescription");
-        const notes = actor.system.notes ?? "";
+        const notes = actor.system.description ?? "";
         const canRefresh = typeof previous?.html === "string" && previous.html && notes.includes(previous.html);
         if (description && ((!previous && !notes.includes("<h3>Book Description</h3>")) ||
             (canRefresh && previous.html !== description))) {
-          changes["system.notes"] = canRefresh ? notes.replace(previous.html, () => description) : notes + description;
+          changes["system.description"] = canRefresh ? notes.replace(previous.html, () => description) : notes + description;
           changes[`flags.${MODULE}.bookDescription`] = { version: 2, html: description };
           updatedDescriptions++;
         }
-        if (!core && Object.keys(moves).length && !Object.values(actor.system.moves ?? {}).some(act => Object.keys(act).length)) {
+        if (!core && moves.length && !actor.system.moves?.length) {
           changes["system.moves"] = moves;
           updatedActions++;
         }
@@ -548,8 +591,9 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
     const abilities = new Map([...(base?.abilities ?? []), ...creature.abilities].map(ability => [ability.name, ability.text]));
     const mechanics = [...abilities.values()].join(" ");
     const dice = mechanics.match(/gains? (two|three) (?:action )?dice at the start/i)?.[1];
-    const minimum = mechanics.match(/minimum value of (\d+)/i)?.[1];
-    const traits = Object.fromEntries(creature.traits.map(trait => [foundry.utils.randomID(), trait]));
+    const traits = npcTraits(creature.traits);
+    const motives = [[ "Wants", creature.wants ], [ "Hates", creature.hates ]].filter(([, value]) => value)
+      .map(([label, value]) => `<p><strong>${label}</strong> ${escapeHTML(value)}</p>`).join("");
     const notes = creature.note ? `<p>${escapeHTML(creature.note)}</p>` : "";
     const related = creature.relatedPage ? `<p>${readerLink(book.path, creature.relatedPage, "Shared action chart")}</p>` : "";
     actors.push({
@@ -560,33 +604,32 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
         toughness: { value: toughness, max: toughness },
         footing: { value: footing, max: footing },
         moves, traits,
-        base_action_dice: dice === "three" ? 3 : dice === "two" ? 2 : 1,
-        min_difficulty: Number(minimum) || 0,
-        vibes: creature.vibes ?? "",
-        wants: creature.wants ?? "", hates: creature.hates ?? "",
-        notes: `${description}${notes}<p>${readerLink(book.path, page, `${BOOKS[core ? "core" : "adventure"].title}, p. ${page - 2}`)}</p>${related}`
-      },
-      items: Array.from(abilities, ([name, text]) => ({
-        name, type: "ability", system: { rank: 1, page: `${core ? "DS" : "LH"}:${page - 2}`, ranks: { rank1: { rank: 1, text } } }
-      }))
+        abilities: Array.from(abilities, ([name, text]) => ({name, text: `<p>${escapeHTML(text)}</p>`})),
+        large: /\blarge\b/i.test(creature.vibes ?? ""),
+        major: Boolean(dice),
+        extraDice: dice === "three" ? [{ count: 1 }] : [],
+        description,
+        notes: `${motives}${notes}<p>${readerLink(book.path, page, `${BOOKS[core ? "core" : "adventure"].title}, p. ${page - 2}`)}</p>${related}`
+      }
     });
   }
   const operation = { pack: pack.collection };
   if (actorUpdates.length) await pack.documentClass.updateDocuments(actorUpdates, operation);
   const added = actors.length ? (await pack.documentClass.createDocuments(actors, operation)).length : 0;
-  return { added, illustrated: actorUpdates.filter(update => update.img).length, updatedActions, updatedMotives, updatedDescriptions };
+  return { added, illustrated: actorUpdates.filter(update => update.img).length, updatedActions, updatedDescriptions };
 }
 
 async function createItems(book, key, items, artwork) {
   const pack = await getPack(key);
-  const entries = await pack.getIndex({ fields: ["img", `flags.${MODULE}.item`] });
+  const entries = await pack.getIndex({ fields: ["img", "type", `flags.${MODULE}.item`] });
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.item, entry]));
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
   const documents = [];
   const imageUpdates = [];
   for (const item of items) {
     const id = `${item.page}:${item.type}:${item.name}`;
-    const entry = existing.get(id);
+    const entry = existing.get(id) ?? (!ADVENTURE_PACKS[key] ? entries.find(row => !row.flags?.[MODULE]?.item &&
+      row.name.toLowerCase() === item.name.toLowerCase()) : undefined);
     const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
     const img = artwork && (!entry || defaultImage) ? await artwork(item) : undefined;
     if (entry) {
@@ -599,17 +642,12 @@ async function createItems(book, key, items, artwork) {
       );
       folders.set(item.folder, folder.id);
     }
-    const notes = item.notes.map(note => `<p>${escapeHTML(note)}</p>`).join("");
     documents.push({
       name: item.name,
-      type: item.type,
+      ...itemData(item, readerLink(book.path, item.page, `${BOOKS[ADVENTURE_PACKS[key] ? "adventure" : "core"].title}, p. ${item.page - 2}`)),
       ...(img ? { img } : {}),
       folder: folders.get(item.folder) ?? null,
-      flags: { [MODULE]: { item: id } },
-      system: {
-        ...item.system,
-        notes: `${notes}<p>${readerLink(book.path, item.page, `${BOOKS[ADVENTURE_PACKS[key] ? "adventure" : "core"].title}, p. ${item.page - 2}`)}</p>`
-      }
+      flags: { [MODULE]: { item: id } }
     });
   }
   const operation = { pack: pack.collection };
@@ -872,10 +910,9 @@ async function importSelected(app, retry = null) {
         const coreBook = source("core");
         const base = coreBook?.path ? await withPDF({ url: pdfURL(coreBook.path).href }, readBestiary) : [];
         const creatures = await readCreatureMotives(pdf, ADVENTURE_MOTIVES, await readAdventureActors(pdf, pdfjs));
-        const { added, updatedActions, updatedMotives, updatedDescriptions } = await createMonsters(book, creatures, undefined,
+        const { added, updatedActions, updatedDescriptions } = await createMonsters(book, creatures, undefined,
           "adventure-actors", base);
         counts.push(`${added} adventure actors, ${updatedActions} existing actors given actions`);
-        if (updatedMotives) counts.push(`${updatedMotives} adventure actors given motives`);
         if (updatedDescriptions) counts.push(`${updatedDescriptions} adventure actor descriptions added`);
       });
       for (const [, packKey, read] of adventureItems) {
@@ -925,9 +962,8 @@ async function importSelected(app, retry = null) {
         const creatures = await readCreatureMotives(pdf, CORE_MOTIVES, await readBestiary(pdf));
         const artwork = includeArtwork ? createBestiaryArtworkStore(pdf, `${storage()}/bestiary-art`) : undefined;
         status.textContent = artwork ? "Importing the bestiary and portraits…" : "Importing the bestiary…";
-        const { added, illustrated, updatedMotives, updatedDescriptions } = await createMonsters(book, creatures, artwork);
+        const { added, illustrated, updatedDescriptions } = await createMonsters(book, creatures, artwork);
         counts.push(`${added} creatures${illustrated ? ` (${illustrated} existing creatures illustrated)` : ""}`);
-        if (updatedMotives) counts.push(`${updatedMotives} bestiary actors given motives`);
         if (updatedDescriptions) counts.push(`${updatedDescriptions} bestiary descriptions added`);
       });
       const artwork = includeArtwork && itemPacks.length
@@ -1066,8 +1102,12 @@ Hooks.once("init", () => {
   game.settings.register(MODULE, "darkOmensHistory", { scope: "world", config: false, type: Object, default: { drawn: [] } });
   registerBookSharing(MODULE, openBook);
   registerLocationActions();
+  game.settings.registerMenu(MODULE, "contentLayout", {
+    name: "Doomsong content layout", label: "Copy supplied layout",
+    hint: "Use the enabled Doomsong Core Book Content module as the compendium layout for this world.",
+    icon: "fa-solid fa-folder-tree", type: ContentLayoutDialog, restricted: true
+  });
   registerPlaguescapeImporter(MODULE, storage);
-  registerCalendarArtworkImporter(MODULE, storage, () => getPack("painyme-journals"), () => getPack("painyme-weather"));
   for (const [setting, key, type] of [
     ["importer", "core", ImporterDialog],
     ["lordHaveMercyImporter", "adventure", AdventureImporterDialog]
@@ -1086,7 +1126,7 @@ Hooks.once("init", () => {
 Hooks.once("ready", () => {
   if (game.user.isGM && game.users.activeGM?.id === game.user.id) organizingCorePacks = organizeExistingCorePacks().catch(error => {
     console.error(MODULE, error);
-    ui.notifications.warn(`Could not organize Doomsong Core compendiums. ${error.message}`);
+    ui.notifications.warn(`Could not organize Doomsong compendiums. ${error.message}`);
   });
   document.addEventListener("click", event => {
     if (event.defaultPrevented || event.button !== 0 ||
@@ -1109,14 +1149,6 @@ Hooks.once("ready", () => {
     if (href === "#doomsong-dark-omens") {
       event.preventDefault();
       rollDarkOmens().catch(error => ui.notifications.error(error.message));
-      return;
-    }
-    const calendarPath = game.settings.get(MODULE, CALENDAR_PDF_SETTING);
-    const calendarPage = calendarPath && readerPage(anchor, calendarPath, 44);
-    if (calendarPage) {
-      event.preventDefault();
-      event.stopPropagation();
-      openReader(calendarPath, calendarPage, { title: "Calendar of Painyme" }).catch(error => ui.notifications.error(error.message));
       return;
     }
     const core = source("core");

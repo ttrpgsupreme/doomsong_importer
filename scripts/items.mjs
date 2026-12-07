@@ -3,10 +3,12 @@ const PATRONS = [
   "Oblivion", "Panic", "Perception", "Rot", "Toil", "Voracity"
 ];
 
+const sublimePatrons = new Set(["Chance", "Feast", "Frenzy", "Justice", "Oblivion", "Perception"]);
+
 export const ITEM_PACKS = {
-  equipment: "Doomsong Equipment",
-  abilities: "Doomsong Abilities",
-  occult: "Doomsong Occult Abilities"
+  equipment: "Equipment",
+  abilities: "Abilities",
+  occult: "Occult Abilities"
 };
 
 async function pageRuns(pdf, number) {
@@ -123,7 +125,8 @@ async function occultAbilities(pdf) {
       }
 
       const familiarPatron = { "Rat Familiar": "Voracity", "Laceworker Familiar": "Chance", "Canine Familiar": "Justice" };
-      const folder = page < 170 ? familiarPatron[name] ?? "Shared Abilities" : patron;
+      const deity = page < 170 ? familiarPatron[name] : patron;
+      const folder = deity ? `The ${sublimePatrons.has(deity) ? "Sublime" : "Dread"} ${deity}` : "The Wycce";
       const notes = page === 193 ? "See Voracity’s Abilities on printed page 190 for rules on limited uses." : "";
       result.push(ability(name, page, text, folder, notes));
     }
@@ -183,11 +186,11 @@ async function equipment(pdf) {
   return [
     ...equipmentExamples(await pageRuns(pdf, 127), 127, false),
     ...equipmentExamples(await pageRuns(pdf, 129), 129, true),
-    ...gearEntries(trade.filter(run => run.x < 240 && run.y >= 250 && run.y <= 486), 125, "Coinpurses",
+    ...gearEntries(trade.filter(run => run.x < 240 && run.y >= 250 && run.y <= 486), 125, "Trade",
       ["Lean Coinpurse", "Average Coinpurse", "Fat Coinpurse"]),
-    ...gearEntries(trade.filter(run => run.x >= 245 && run.x < 440 && run.y >= 55 && run.y <= 473), 125, "General Gear",
+    ...gearEntries(trade.filter(run => run.x >= 245 && run.x < 440 && run.y >= 55 && run.y <= 473), 125, "Consumables",
       ["Rations", "Dry Rations", "Fine Rations", "Jars of Leeches", "Alchemical Reagents", "Ammunition"]),
-    ...gearEntries(alchemy.filter(run => run.x < 240 && run.y >= 89 && run.y <= 226), 130, "Alchemical Substances",
+    ...gearEntries(alchemy.filter(run => run.x < 240 && run.y >= 89 && run.y <= 226), 130, "Consumables",
       ["Flasks of Phlegethene Fire", "Vials of Quicklime", "Mercurial Tonic"])
   ];
 }

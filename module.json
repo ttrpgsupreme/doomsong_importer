@@ -8,10 +8,10 @@
     "verified": "14"
   },
   "relationships": {
-    "systems": [{ "id": "doomsong", "type": "system" }]
+    "systems": [{ "id": "doomsong-rpg", "type": "system" }]
   },
-  "esmodules": ["scripts/module.mjs", "scripts/painyme-app.mjs"],
-  "styles": ["styles/importer.css", "styles/painyme-calendar.css"],
+  "esmodules": ["scripts/module.mjs"],
+  "styles": ["styles/importer.css"],
   "url": "https://github.com/ttrpgsupreme/doomsong_importer",
   "readme": "https://github.com/ttrpgsupreme/doomsong_importer#readme",
   "manifest": "https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json",

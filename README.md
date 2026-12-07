@@ -4,21 +4,27 @@
 > ## AI disclosure
 > OpenAI Codex assisted with writing and testing this module and drafting its documentation. The importer uses PDF.js and code written for the books’ layouts to extract content from PDFs supplied by the GM. It runs without an AI service. The release bundles no book PDFs, passages, or artwork. Extracted content is saved in your Foundry world.
 
-A Foundry VTT v14+ module for the Doomsong system. It imports content from the core rulebook, *Lord Have Mercy Upon Us*, the Map of the Plaguescape, and the illustrated Calendar of Painyme wheel.
+A Foundry VTT v14+ module for the new `doomsong-rpg` system. It imports content from the core rulebook, *Lord Have Mercy Upon Us*, the Map of the Plaguescape.
 
 ## Install
 
-In Foundry Setup, open **Add-on Modules → Install Module**, then paste the [release manifest](https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json) into the **Manifest URL** field. For a local install, place this repository in your Foundry user data directory as `Data/modules/doomsong_importer`.
+For this branch, place the checked-out importer in your Foundry user data directory as `Data/modules/doomsong_importer` and enable it in a `doomsong-rpg` world.
 
 Before a book import, the review shows which packs will be created or checked for updates, how many selected chapter journals already exist, and any locked packs or missing dependencies detected. After an import, the results list each phase. Use **Retry failed selections** in the same importer window after correcting an error. The retry uses the original selections and reruns failed phases plus any affected cross-references.
 
 The core and adventure importers identify the books by their chapter bookmarks. PDFs can have different total page counts. Keep the chapter bookmarks intact. Map crops and some structured imports still expect the published layout and page positions.
 
+## Match the supplied compendiums
+
+Enable the local **Doomsong: Core Book Content** module, then open **Configure Settings → Module Settings → Doomsong content layout**. **Copy supplied layout** creates the ten standard compendiums under **Doomsong** in the supplied order. Foundry copies missing packs from the enabled module, including their internal folders and entries. Existing world packs are retained. Keep the source module installed for asset paths and links pointing to it. The importer package contains none of the source module’s content.
+
+PDF chapter journals go under **Doomsong PDF References**. The adventure import retains its own folder for the PDF journals, location scenes, and other adventure-specific material.
+
 ## Import the core rulebook
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
 2. Go to **Configure Settings → Module Settings → Doomsong Core Import** and click **Open Importer**. Select your core rulebook PDF and click **Upload PDF**.
-3. Select the chapters and compendiums you want, then click **Import selected content**. Find the packs under **Compendium Packs → Doomsong Core**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
+3. Select the chapters and compendiums you want, then click **Import selected content**. Find the packs under **Compendium Packs → Doomsong**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
 
 The importer stores the core PDF as a file in the world's data folder. Anyone who can reach the Foundry file URL can open it. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Click **×** to close the reader or **Minimize** to keep it ready for quick reopening. Use **Pop out** to open the current page in a separate browser window.
 
@@ -38,7 +44,7 @@ Select **Include major illustrations in journal text** in either importer to emb
 
 Importing the core roll tables adds **Roll Up a Doomsong Character** to the world’s Macro Directory. Run it with the core PDF uploaded. The macro automatically rolls Origin, chooses branches, follows the printed Paths boxes, and creates a player actor without prompting. It sets the birth name, traits, defining trait, goal, and recognized stat, XP, gear, and ability changes. Each copy of a rolled gear item appears on the character sheet. The biography records each roll with links to the source, including narrative effects and any item names the importer could not resolve. If the source text does not yield a continuation, the macro rolls a Guild motive and records the fallback.
 
-**Doomsong Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Both actor importers fill empty Wants and Hates fields from the books’ labels and add a **Book Description** section to Notes where matching prose is available. Rerunning the import can refresh an unedited generated description while preserving other notes. Source links open the original statblock.
+**Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Both actor importers include Wants and Hates in Notes and add a **Book Description** section to the actor description where matching prose is available. Rerunning the import can refresh an unedited generated description while preserving other notes. Source links open the original statblock.
 
 With **Use PDF artwork for items and creatures** selected, 78 of the 105 bestiary entries can receive portraits from the rulebook. Related creatures share an illustration when the book provides one for their family. Entries without a suitable illustration use Foundry's default portrait. Rerun the bestiary import to fill default portraits in an existing pack. Custom portraits are preserved.
 
@@ -46,9 +52,9 @@ The compendiums start with GM-only access. Run the importer again to add chapter
 
 | Item compendium | Contents |
 | --- | --- |
-| **Doomsong Equipment** | 53 entries from the core book's weapon and armour examples, coinpurses, consumables, and alchemical substances. |
-| **Doomsong Abilities** | 45 standard abilities, with level text stored on a single item per ability. |
-| **Doomsong Occult Abilities** | 71 abilities in shared and patron folders, with level text where applicable. |
+| **Equipment** | 53 entries from the core book's weapon and armour examples, coinpurses, consumables, and alchemical substances. |
+| **Abilities** | 45 standard abilities, with level text stored on a single item per ability. |
+| **Occult Abilities** | 71 abilities in shared and patron folders, with level text where applicable. |
 
 Item notes link back to the source page. The artwork option also crops item illustrations and patron emblems into icons stored in your world's data folder. Entries without an individual illustration use shared category or patron artwork. Run the item import again to fill existing default icons. Your custom item images are preserved.
 
@@ -84,19 +90,7 @@ Open **Roll Tables and Scenes** or **Roll Tables** in an imported chapter to fin
 
 **The Plaguescape** appears in player navigation. **The Plaguescape (GM)** stays hidden from player navigation and receives the adventure pins. Both are gridless world scenes and share one WebP background with the labels printed on the map. The importer leaves the active scene alone. Run it again to restore a missing scene without overwriting the other scene's edits.
 
-## Import the Calendar of Painyme
-
-Open **Configure Settings → Module Settings → Painyme Calendar Import** and select the 44-page PDF. In **Compendium Packs → Calendar of Painyme**, **Painyme Journals** contains the wheel, daily readings, weekly readings, inline illustrations, PDF source links, and readable weather tables. **Painyme Weather** contains the same 16 weather tables as native Foundry RollTables.
-
-## Calendar at the table
-
-Enable **Configure Settings → Doomsong Importer → Enable the Painyme calendar**, reload, then click the calendar icon under **Token Controls** on the left. The calendar follows Foundry world time and shows the sign, season, and moon. Players can browse freely. GMs can advance time, align the date with an existing Painyme Simple Calendar, and create dated journal notes. Share individual notes through their Foundry ownership settings.
-
-Run **Painyme Calendar Import** with your Calendar of Painyme PDF to add the illustrated wheel, 80 daily readings, 16 weekly readings, and one native d6 weather table for each sign to the dedicated calendar compendiums. Rerun the importer to add these to a world with an existing calendar. The calendar displays readings and opens tables for users with observer access to the respective compendiums. GMs can click **Roll weather** for the selected date to draw a result in chat. The clock and moon display work without a PDF. The importer stores your calendar PDF in Foundry data for journal source links. Anyone with the direct file URL can open it.
-
-### Session logs and GM location briefs
-
-**Open session log** opens or creates one private journal per Painyme date in the world’s **Session Log** folder. The journal starts with sections for party and location, events, discoveries, and next steps. **Roll weather** posts to chat and records the weather for the selected date. It stays active on subsequent dates until the GM ends it or rolls new weather. **Continue weather** records that it lasted another day. The GM interprets any ending condition in the result. **Roll event privately** sends the roll to GM chat and logs it. Use **Reveal** to share the latest event result with players while the calendar is open. Event tables come from world RollTables the GM owns and imported adventure event tables.
+The importer uses the new system’s date for GM map-pin session logs.
 
 Rerun **Add location pins to the GM Plaguescape map** to give existing importer pins a **Location Brief**. The brief includes the region and grid reference, an excerpt of the location journal, links to the scene and local tables, and a separate **GM Notes** page. Existing pin positions, custom page targets, and edited notes are preserved.
 

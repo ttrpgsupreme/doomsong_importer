@@ -1,5 +1,4 @@
-import { dayLabel, timestampToDate } from "./painyme-time.mjs";
-import { latestRecord, resultText, sessionLog } from "./painyme-session-log.mjs";
+import { latestRecord, resultText, sessionLog } from "./session-log.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 
 const MODULE = "doomsong_importer";
@@ -11,7 +10,7 @@ export function revealResult({ text }) {
 }
 
 function dayNow() {
-  return timestampToDate(game.time.worldTime + game.settings.get(MODULE, "painymeCalendarOffset")).index;
+  return doomsong.time.now().absDay;
 }
 
 function action(label, handler) {
@@ -51,7 +50,7 @@ export function registerLocationActions() {
       function showVisit() {
         last.replaceChildren();
         const visit = latestRecord(dayNow(), record => record.locationPage === locationPage);
-        if (visit) last.append(action(`Last visited · ${dayLabel(visit.day)}`,
+        if (visit) last.append(action(`Last visited · ${visit.page.parent.name}`,
           () => visit.page.parent.sheet.render({ force: true, pageId: visit.page.id })));
       }
       async function record(day, extra) {

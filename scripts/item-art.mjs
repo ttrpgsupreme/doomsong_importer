@@ -41,11 +41,12 @@ export function artworkKey(item) {
   if (item.type === "armor") return item.system.protection >= 3 ? "heavyArmour" : "armour";
   if (item.type === "gear") {
     if (item.name === "Shield") return "shield";
-    if (item.folder === "Coinpurses") return "coin";
-    if (item.folder === "Alchemical Substances" || item.name === "Alchemical Reagents") return "alchemy";
+    if (item.folder === "Trade") return "coin";
+    if (item.page === 130 || item.name === "Alchemical Reagents") return "alchemy";
     return "gear";
   }
-  if (Object.hasOwn(ART_CROPS, item.folder)) return item.folder;
+  const patron = item.folder?.replace(/^The (?:Sublime|Dread) /, "");
+  if (Object.hasOwn(ART_CROPS, patron)) return patron;
   return {
     Hex: "hex", Familiar: "familiar", Study: "study",
     Iatrochemistry: "alchemy", Phlegethary: "alchemy", Quicklime: "alchemy", "Mercurial Tonic": "alchemy"

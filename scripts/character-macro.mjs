@@ -2,6 +2,7 @@ import { withPDF } from "./pdf-source.mjs";
 import { pdfURL, viewerURL } from "./reader.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { generateCharacter, readCharacterSources } from "./character-paths.mjs";
+import { itemData, npcTraits } from "./current-system.mjs";
 import { readItems } from "./items.mjs";
 
 const MODULE = "doomsong_importer";
@@ -20,8 +21,7 @@ async function findItems(names, pdfItems, book) {
       const matches = pdfItems.filter(item => item.name.toLowerCase() === name.toLowerCase());
       if (matches.length === 1) {
         const item = matches[0];
-        items.push({ name: item.name, type: item.type, system: { ...item.system,
-          notes: `${item.notes.map(note => `<p>${escapeHTML(note)}</p>`).join("")}${sourceNote(book, item.page)}` } });
+        items.push({ name: item.name, ...itemData(item, sourceNote(book, item.page)) });
       } else missing.push(name);
       continue;
     }
@@ -35,7 +35,7 @@ async function findItems(names, pdfItems, book) {
 }
 
 function sourceNote(book, page) {
-  return `<p><a class="doomsong-reader-link" href="${escapeHTML(viewerURL(book.path, page))}">Core rulebook, p. ${page - 2}</a></p>`;
+  return `<a class="doomsong-reader-link" href="${escapeHTML(viewerURL(book.path, page))}">Core rulebook, p. ${page - 2}</a>`;
 }
 
 let inProgress = false;
@@ -45,7 +45,7 @@ export async function rollDoomsongCharacter() {
   if (inProgress) return;
   inProgress = true;
   try {
-    if (game.system.id !== "doomsong" || !game.user.can("ACTOR_CREATE")) {
+    if (game.system.id !== "doomsong-rpg" || !game.user.can("ACTOR_CREATE")) {
       throw new Error("Run this macro as a user who can create actors in a Doomsong world.");
     }
     const book = game.settings.get(MODULE, "coreBook");
@@ -78,8 +78,9 @@ export async function rollDoomsongCharacter() {
       if (unresolved >= 0) missing.splice(unresolved, 1);
     }
     for (const [name, { type, text, page }] of character.specialItems) {
-      items.push({ name, type, system: type === "gear" ? { notes: `<p>${escapeHTML(text)}</p>${sourceNote(book, page)}` } : {
-        rank: 1, page: `DS:${page - 2}`, ranks: { rank1: { rank: 1, text } }, notes: sourceNote(book, page)
+      items.push({ name, type, system: {
+        description: `<p>${escapeHTML(text)}</p>${sourceNote(book, page)}`,
+        ...(type === "ability" ? { level: 1, maxLevel: 1, source: `DS:${page - 2}` } : {})
       } });
     }
     const history = character.history.map(({ name, page, face, text }) => {
@@ -89,14 +90,14 @@ export async function rollDoomsongCharacter() {
       return `<li><strong>${title}${face ? ` · ${face}` : ""}</strong><p>${escapeHTML(text)}</p></li>`;
     }).join("");
     const actor = await foundry.documents.Actor.create({
-      name: character.birth, type: "player", items,
+      name: character.birth, type: "character", items: [...items, ...npcTraits([...character.traits.values()]).map(({ name, defining }) =>
+        ({ name, type: "trait", system: { defining } }))],
       flags: { [MODULE]: { lifePathRewards: [...character.unique] } },
       system: {
-        birth_name: character.birth, player_name: game.user.name, goal: character.goal, heresy: character.heresy,
-        xp: character.xp,
+        details: { birthName: character.birth, player: game.user.name, goal: character.goal, heresy: character.heresy },
+        xp: Math.min(10, character.xp),
         toughness: { value: character.toughness, max: character.toughness },
         footing: { value: character.footing, max: character.footing },
-        traits: Object.fromEntries([...character.traits.values()].map(trait => [foundry.utils.randomID(), trait])),
         biography: `<h2>Life Paths</h2><ol>${history}</ol>` +
           (missing.length ? `<p>Rolled items without a matching compendium entry · ${escapeHTML(missing.join(", "))}</p>` : "") +
           (failures.length ? `<p>Life Paths restarted after ${failures.length} failed attempt${failures.length === 1 ? "" : "s"}.</p>` : "")
