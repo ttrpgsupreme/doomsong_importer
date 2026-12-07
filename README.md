@@ -10,7 +10,7 @@ A Foundry VTT v14+ importer for the `doomsong-rpg` system. It builds the Doomson
 
 1. In Foundry Setup, open **Add-on Modules → Install Module** and paste the [release manifest](https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json) into **Manifest URL**.
 2. Enable **Doomsong Importer** in a `doomsong-rpg` world. Go to **Configure Settings → Module Settings → Doomsong Import**.
-3. Select both PDFs and click **Import Doomsong**. The core PDF can also be selected from Foundry’s data storage. The importer validates the books by their bookmarks and reads their published layouts.
+3. Under **Source PDFs**, select both books and click **Import Doomsong**. For a core PDF already on the server, expand **Use a PDF from Foundry storage** in the core rulebook row. The importer validates the books by their bookmarks and reads their published layouts.
 4. Open **Compendium Packs → Doomsong**. Run the import again to restore missing entries. The importer preserves existing documents and their links.
 
 The core PDF is stored in the world or read from the server path you select. Anyone with its Foundry file URL can open it. The adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Source links open the relevant page in Foundry’s floating PDF reader. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
@@ -36,13 +36,13 @@ The importer arranges the packs and their folders in reference order. Foundry us
 
 ### Import just The Plaguescape
 
-Select the *Lord Have Mercy Upon Us* PDF and click **Prepare Plaguescape map**. This prepares only **Doomsong → Adventures → The Plaguescape** and opens Foundry's adventure sheet. Click **Import Adventure** to bring in the overview, its linked location journal, and 70 gridless location scenes grouped by region. These include the Crossroads, the Bultchways, and both Leech Market layouts. Region and location pins open their journal pages, where available location-map links open scenes for the GM.
+Select the *Lord Have Mercy Upon Us* PDF and click **Prepare Plaguescape Map** in the same row. This prepares only **Doomsong → Adventures → The Plaguescape** and opens Foundry's adventure sheet. Click **Import Adventure** to bring in the overview, its linked location journal, and 70 gridless location scenes grouped by region. These include the Crossroads, the Bultchways, and both Leech Market layouts. Region and location pins open their journal pages, where available location-map links open scenes for the GM.
 
-Run **Prepare Plaguescape map** again to add missing scenes to an existing adventure in the compendium. These scenes are available the next time you use Foundry’s **Import Adventure**.
+Run **Prepare Plaguescape Map** again to add missing scenes to an existing adventure in the compendium. These scenes are available the next time you use Foundry’s **Import Adventure**.
 
 ### Fill the Doomsong system calendar
 
-Open **Calendar of Painyme** in the importer, select that PDF, and click **Load calendar data**. This fills the system’s built-in calendar with 16 weeks of signs and weather, 80 days of readings, and the four seasonal holy days. Importing the campaign or preparing its map also adds the Leech Market’s weekly route. Calendar data is stored in the world and uses the system’s existing widget.
+Select the calendar PDF in the **Calendar of Painyme** row and click **Load Calendar Data**. This fills the system’s built-in calendar with 16 weeks of signs and weather, 80 days of readings, and the four seasonal holy days. Importing the campaign or preparing its map also adds the Leech Market’s weekly route. Calendar data is stored in the world and uses the system’s existing widget.
 
 The reference’s names and folders guide the layout. Descriptions and results come from the PDFs. Some reference entries contain custom artwork, editorial copy, or automation the PDFs do not supply.
 

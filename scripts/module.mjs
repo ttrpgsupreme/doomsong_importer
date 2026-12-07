@@ -334,24 +334,19 @@ let importing = false;
 let importerWindow;
 
 
-function sourceFields(key, ready) {
-  const book = BOOKS[key];
-  return `<section data-import-book="${key}">
-    <div class="doomsong-import-source ${ready ? "is-ready" : ""}">
-      <span class="doomsong-import-source-icon" aria-hidden="true"><i class="fa-solid ${ready ? "fa-check" : "fa-file-pdf"}"></i></span>
-      <div>
-        <h2><label for="doomsong-import-${key}">${book.title}</label></h2>
-        <p class="doomsong-import-hint">${ready ? "Saved PDF ready. Choose a file to replace it." : "Choose the PDF for this book."}</p>
-        <input type="file" id="doomsong-import-${key}" name="pdf" accept=".pdf,application/pdf">
-        ${key === "core" ? `<details class="doomsong-import-disclosure">
-          <summary>Use a core PDF already on the server</summary>
-          <div class="doomsong-import-server">
-            <input name="serverPDF" type="text" aria-label="Core PDF data path" placeholder="Foundry data path">
-            <button type="button" class="ds-btn" data-browse-pdf>Browse files</button>
-          </div>
-        </details>` : ""}
-      </div>
+function sourceFields(key, { title, saved, hint = "", action = "", extra = "" }) {
+  const id = `doomsong-import-${key}`;
+  return `<section class="doomsong-import-source" data-import-book="${key}">
+    <div class="doomsong-import-source-heading">
+      <h2><label for="${id}">${title}</label></h2>
+      <span class="doomsong-import-saved" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> ${saved}</span>
     </div>
+    ${hint ? `<p class="doomsong-import-hint" id="${id}-hint">${hint}</p>` : ""}
+    <div class="doomsong-import-controls">
+      <input type="file" id="${id}" name="${key}PDF" accept=".pdf,application/pdf"${hint ? ` aria-describedby="${id}-hint"` : ""}>
+      ${action}
+    </div>
+    ${extra}
   </section>`;
 }
 
@@ -461,43 +456,53 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       ...options,
       window: { title: "Doomsong Importer", resizable: true },
       classes: ["doomsong", "doomsong-importer-window"],
-      position: { width: 650 },
+      position: { width: 620 },
       form: { closeOnSubmit: false },
       content: "<p>Opening importer…</p>",
       buttons: [
-        { action: "calendar", label: "Load calendar data", disabled: true,
-          callback: (_event, _button, app) => app.importCalendar() },
-        { action: "map", label: "Prepare Plaguescape map", disabled: true,
-          callback: (_event, _button, app) => app.importBooks({ mapOnly: true }) },
         { action: "import", label: "Import Doomsong", default: true, disabled: true,
           callback: (_event, _button, app) => app.importBooks() }
       ]
     });
     importerWindow = this;
     this.addEventListener("render", async () => {
+      this.renderSources();
       this.adventureAvailable = source("adventure")?.path === LOCAL_ADVENTURE &&
         await hasPrivateAdventure().catch(() => false);
-      if (this.rendered) this.refreshContent();
+      if (this.rendered) this.updateControls();
     });
     this.addEventListener("close", () => {
       if (importerWindow === this) importerWindow = undefined;
     });
   }
 
-  refreshContent() {
+  renderSources() {
     const content = this.element.querySelector(".dialog-content");
     content.innerHTML = `<header class="doomsong-import-heading">
-      <h1 class="blackletter">Import Doomsong</h1>
-      <p>Choose both PDFs to build the compendiums, or use only Lord Have Mercy Upon Us to prepare its map.</p>
+      <h1 class="blackletter">Source PDFs</h1>
+      <p>Choose both book PDFs to build the Doomsong compendiums.</p>
     </header>
-    <p class="doomsong-import-status" role="status"></p>
-    <div class="doomsong-import-sources">${sourceFields("core", Boolean(source("core")?.path))}
-      ${sourceFields("adventure", this.adventureAvailable)}
-      <details class="doomsong-import-disclosure">
-        <summary>Calendar of Painyme</summary>
-        <p class="doomsong-import-hint">Load this PDF to fill the system’s calendar and weather widget.</p>
-        <input type="file" name="calendarPDF" aria-label="Calendar of Painyme PDF" accept=".pdf,application/pdf">
-      </details></div>`;
+    <div class="doomsong-import-sources">${sourceFields("core", {
+      title: BOOKS.core.title, saved: "Available in Foundry",
+      extra: `<details class="doomsong-import-disclosure">
+        <summary>Use a PDF from Foundry storage</summary>
+        <div class="doomsong-import-server">
+          <input name="serverPDF" type="text" aria-label="Core PDF data path" placeholder="Foundry data path">
+          <button type="button" data-browse-pdf>Browse Files</button>
+        </div>
+      </details>`
+    })}
+    ${sourceFields("adventure", {
+      title: BOOKS.adventure.title, saved: "Saved in this browser",
+      action: '<button type="button" data-action="map" disabled>Prepare Plaguescape Map</button>'
+    })}
+    ${sourceFields("calendar", {
+      title: "Calendar of Painyme", saved: "Loaded in this world",
+      hint: "Optional. Adds readings and weather to the system calendar.",
+      action: '<button type="button" data-action="calendar" disabled>Load Calendar Data</button>'
+    })}</div>`;
+    this.element.querySelector(".form-footer").insertAdjacentHTML("afterbegin",
+      '<p class="doomsong-import-status" role="status"></p>');
     const { core, adventure, server, calendar } = this.inputs();
     core.addEventListener("change", () => {
       if (core.files.length) server.value = "";
@@ -505,6 +510,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     });
     adventure.addEventListener("change", () => this.updateControls());
     calendar.addEventListener("change", () => this.updateControls());
+    content.querySelector('[data-action="map"]').addEventListener("click", () => this.importBooks({ mapOnly: true }));
+    content.querySelector('[data-action="calendar"]').addEventListener("click", () => this.importCalendar());
     server.addEventListener("input", () => {
       if (server.value.trim()) core.value = "";
       this.updateControls();
@@ -540,9 +547,16 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     const inputs = this.inputs();
     if (!inputs.core) return;
     this.element.querySelector(".doomsong-import-sources").inert = importing;
-    const button = this.element.querySelector('button[data-action="import"]');
-    button.textContent = importing ? "Working…" : "Import Doomsong";
-    button.disabled = importing || !this.canImport(inputs);
+    const saved = {
+      core: source("core")?.path && !inputs.server.value.trim(),
+      adventure: this.adventureAvailable,
+      calendar: game.settings.get(MODULE, "calendarContent")?.weeks?.length
+    };
+    for (const [key, available] of Object.entries(saved)) {
+      this.element.querySelector(`[data-import-book="${key}"] .doomsong-import-saved`).hidden =
+        !available || Boolean(inputs[key].files.length);
+    }
+    this.element.querySelector('button[data-action="import"]').disabled = importing || !this.canImport(inputs);
     this.element.querySelector('button[data-action="map"]').disabled = importing || !this.hasAdventureSource(inputs.adventure);
     this.element.querySelector('button[data-action="calendar"]').disabled = importing || !inputs.calendar?.files.length;
   }
@@ -600,22 +614,20 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         });
         if (missingArt.length) ui.notifications.warn("The map is ready. Could not save its compendium banner.");
         const entry = (await pack.getIndex()).find(entry => entry.name === "The Plaguescape");
-        const adventure = await pack.getDocument(entry._id);
-        await adventure.sheet.render({ force: true });
-        if (this.rendered) {
-          this.refreshContent();
-          this.element.querySelector(".doomsong-import-status").textContent = "Use Import Adventure to add the overview, location maps, and linked journal.";
-        }
+        const document = await pack.getDocument(entry._id);
+        await document.sheet.render({ force: true });
+        adventure.value = "";
+        status.textContent = "Use Import Adventure to add the overview, location maps, and linked journal.";
         return;
       }
       const coreURL = pdfURL(source("core").path).href;
       const summary = await withPDF({ url: coreURL }, corePDF =>
         withPDF({ url: adventureURL, isOffscreenCanvasSupported: false, isImageDecoderSupported: false },
           (adventurePDF, pdfjs) => writeCatalog(corePDF, adventurePDF, pdfjs, status)));
-      if (this.rendered) {
-        this.refreshContent();
-        this.element.querySelector(".doomsong-import-status").textContent = summary;
-      }
+      core.value = "";
+      adventure.value = "";
+      server.value = "";
+      status.textContent = summary;
       ui.notifications.info("Doomsong compendium import complete.");
     } catch (error) {
       console.error(MODULE, error);

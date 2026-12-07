@@ -37,38 +37,30 @@
   max-inline-size: calc(100vw - 1.5rem);
 }
 
-.application.doomsong.doomsong-importer-window > .window-content,
-.application.doomsong.doomsong-import-review > .window-content {
+.application.doomsong.doomsong-importer-window > .window-content {
   padding: 0;
 }
 
-.doomsong-importer-window .dialog-form,
-.doomsong-import-review .dialog-form {
+.doomsong-importer-window .dialog-form {
   gap: 0;
   min-block-size: 0;
 }
 
-.application.doomsong-importer-window .dialog-content,
-.application.doomsong-import-review .dialog-content {
+.application.doomsong-importer-window .dialog-content {
   display: block;
-  max-block-size: 68vh;
+  min-block-size: 0;
+  max-block-size: 62vh;
   overflow: auto;
-  padding: 1.4rem clamp(1rem, 4vw, 1.75rem) 1.35rem;
+  padding: 1rem clamp(.75rem, 3vw, 1.5rem);
   scrollbar-width: thin;
 }
 
-.doomsong-importer-window [hidden] {
-  display: none !important;
-}
-
 .doomsong-import-heading {
-  border-block-end: 3px double var(--ds-ink);
-  padding-block-end: .8rem;
-  margin-block-end: 1rem;
+  margin-block-end: .8rem;
 }
 
 .doomsong-import-heading h1 {
-  font-size: clamp(2.2rem, 5vw, 2.85rem);
+  font-size: 2rem;
   line-height: 1.05;
   border: 0;
   margin: 0;
@@ -80,145 +72,146 @@
 }
 
 .doomsong-import-sources {
-  display: grid;
-  gap: .85rem;
+  border: 1px solid var(--ds-row-dark);
+  border-block-start: 3px double var(--ds-ink);
+  background: var(--ds-bone);
 }
 
 .doomsong-import-source {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: .8rem;
-  align-items: start;
-  padding: .95rem;
-  background: var(--ds-bone);
-  border: 1px solid var(--ds-row-dark);
-  border-inline-start: 3px solid var(--ds-blood);
+  padding: .75rem;
 }
 
-.doomsong-import-source.is-ready {
-  border-inline-start-color: var(--ds-moss);
+.doomsong-import-source + .doomsong-import-source {
+  border-block-start: 1px solid var(--ds-row-dark);
 }
 
-.doomsong-import-source-icon {
-  inline-size: 2.15rem;
-  block-size: 2.15rem;
-  display: grid;
-  place-items: center;
-  background: var(--ds-parchment-2);
-  color: var(--ds-blood);
-}
-
-.is-ready .doomsong-import-source-icon {
-  color: var(--ds-moss);
+.doomsong-import-source-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem .75rem;
 }
 
 .doomsong-import-source h2 {
-  font: 1.22rem/1.15 var(--ds-f-sc);
+  font: 1.2rem/1.15 var(--ds-f-sc);
   margin: 0;
   border: 0;
 }
 
 .doomsong-import-source h2 label {
+  color: inherit;
   cursor: pointer;
+}
+
+.doomsong-import-saved {
+  color: var(--ds-moss);
+  font-size: .85rem;
 }
 
 .doomsong-import-hint {
   color: var(--ds-muted);
-  margin: .3rem 0 0;
+  margin: .2rem 0 0;
   line-height: 1.4;
 }
 
+.doomsong-import-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block-start: .45rem;
+}
+
 .doomsong-importer-window input[type="file"] {
-  inline-size: 100%;
-  block-size: auto;
-  min-block-size: 2.2rem;
-  margin-block-start: .7rem;
-  padding: .15rem .25rem;
+  flex: 1 1 13rem;
+  min-inline-size: 0;
+  min-block-size: 2.1rem;
+  padding: .12rem .3rem;
   font: inherit;
   color: var(--ds-ink);
-  background: var(--ds-bone);
+  background: var(--ds-parchment);
   border: 1px solid var(--ds-row-dark);
   box-shadow: none;
 }
 
 .doomsong-importer-window input[type="file"]::file-selector-button {
   margin-inline-end: .55rem;
-  padding: .38rem .65rem;
-  background: var(--ds-ink);
-  color: var(--ds-bone);
-  border: 1px solid var(--ds-ink);
+  padding: .27rem .55rem;
+  background: var(--ds-bone);
+  color: var(--ds-ink);
+  border: 1px solid var(--ds-row-dark);
   border-radius: 2px;
   font: inherit;
   cursor: pointer;
 }
 
 .doomsong-import-disclosure {
-  margin-block-start: .85rem;
-  padding-block-start: .65rem;
-  border-block-start: 1px solid var(--ds-row-dark);
+  margin-block-start: .5rem;
 }
 
 .doomsong-import-disclosure summary {
-  font-family: var(--ds-f-sc);
+  color: var(--ds-ink-soft);
   cursor: pointer;
 }
 
 .doomsong-import-server {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .6rem;
-  margin-block-start: .55rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block-start: .4rem;
 }
 
 .doomsong-import-server input {
+  flex: 1 1 11rem;
   min-inline-size: 0;
 }
 
 .doomsong-import-status:not(:empty) {
-  margin: 0 0 .8rem;
-  padding: .55rem .75rem;
+  flex: 1 0 100%;
+  margin: 0;
+  padding: .45rem .6rem;
   color: var(--ds-ink);
-  background: var(--ds-parchment-2);
+  background: var(--ds-parchment);
   border-inline-start: 3px solid var(--ds-blood);
-  max-block-size: 11rem;
+  max-block-size: min(8rem, 22vh);
   overflow: auto;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
 .doomsong-import-status:empty {
-  margin: 0;
+  display: none;
 }
 
-.doomsong-importer-window .form-footer,
-.doomsong-import-review .form-footer {
+.doomsong-importer-window .form-footer {
   flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: .6rem;
-  padding: .75rem clamp(1rem, 4vw, 1.75rem);
+  gap: .5rem;
+  padding: .65rem clamp(.75rem, 3vw, 1.5rem);
   border-block-start: 1px solid var(--ds-row-dark);
   background: var(--ds-parchment-2);
 }
 
-.application.doomsong-importer-window .dialog-form .form-footer > button,
-.application.doomsong-import-review .dialog-form .form-footer > button {
+.application.doomsong-importer-window .dialog-form button {
   flex: 0 1 auto;
-  min-block-size: 2.25rem;
+  min-block-size: 2.1rem;
   block-size: auto;
+  background: var(--ds-bone);
+  color: var(--ds-ink);
+  border: 1px solid var(--ds-row-dark);
   border-radius: 2px;
-  padding: .35rem .8rem;
+  padding: .25rem .7rem;
   font-family: var(--ds-f-sc);
 }
 
-.doomsong-importer-window .form-footer [data-action="read"] {
-  margin-inline-end: auto;
-  order: -1;
+.application.doomsong-importer-window .dialog-form button:hover:not(:disabled) {
+  background: var(--ds-ink);
+  color: var(--ds-bone);
+  border-color: var(--ds-ink);
 }
 
-.application.doomsong-importer-window .form-footer button[data-action="import"],
-.application.doomsong-import-review .form-footer button[data-action="yes"] {
-  order: 1;
+.application.doomsong-importer-window .form-footer button[data-action="import"] {
   --button-background-color: var(--ds-blood);
   --button-text-color: var(--ds-bone);
   --button-border-color: var(--ds-blood);
@@ -227,13 +220,7 @@
   border-color: var(--ds-blood);
 }
 
-.application.doomsong-importer-window .form-footer button[data-action="import"]:hover:not(:disabled),
-.application.doomsong-import-review .form-footer button[data-action="yes"]:hover:not(:disabled) {
-  background: var(--ds-ink);
-  border-color: var(--ds-ink);
-}
-
-.doomsong-importer-window .form-footer button:disabled {
+.doomsong-importer-window .dialog-form button:disabled {
   opacity: .55;
 }
 
