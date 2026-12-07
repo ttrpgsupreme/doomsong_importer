@@ -454,19 +454,26 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       server: this.element.querySelector('[name="serverPDF"]') };
   }
 
+  canImport({ core, adventure, server }) {
+    return Boolean(core && adventure && server && (core.files.length || server.value.trim() || source("core")?.path) &&
+      (adventure.files.length || this.adventureAvailable));
+  }
+
   updateControls() {
-    const { core, adventure, server } = this.inputs();
-    if (!core) return;
+    const inputs = this.inputs();
+    if (!inputs.core) return;
     this.element.querySelector(".doomsong-import-sources").inert = importing;
     const button = this.element.querySelector('button[data-action="import"]');
     button.textContent = importing ? "Working…" : "Import Doomsong";
-    button.disabled = importing || !(core.files.length || server.value.trim() || source("core")?.path) ||
-      !(adventure.files.length || this.adventureAvailable);
+    button.disabled = importing || !this.canImport(inputs);
   }
 
   async importBooks() {
-    if (!game.user.isGM || importing || this.element.querySelector('button[data-action="import"]').disabled) return;
-    const { core, adventure, server } = this.inputs();
+    if (!game.user.isGM || importing) return;
+    // Foundry temporarily disables dialog buttons before running the callback.
+    const inputs = this.inputs();
+    if (!this.canImport(inputs)) return;
+    const { core, adventure, server } = inputs;
     const adventureFile = adventure.files[0];
     importing = true;
     this.updateControls();
