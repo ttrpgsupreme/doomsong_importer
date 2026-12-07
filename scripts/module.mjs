@@ -1,13 +1,14 @@
 import { coreBestiaryName, readBestiary } from "./bestiary.mjs";
-import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
+import { createBestiaryArtworkStore, createCampaignPortraitStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { createBookTables, readReferenceTables } from "./book-tables.mjs";
-import { createCampaignAdventure } from "./campaign-adventure.mjs";
+import { createCampaignAdventure, updateCampaignAdventurePins } from "./campaign-adventure.mjs";
+import { catalogBannerSetting, prepareCatalogBanners, renderCatalogBanners } from "./catalog-art.mjs";
 import {
   campaignSource, readCampaignBestiary, readCampaignConditions, readCampaignEquipment, readCampaignMagic, readCampaignTables
 } from "./campaign-catalog.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
-import { catalogPackName, createCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
+import { catalogPackName, hasCatalogFolderOrder, organizeCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
 import { readCreatureMotives, CORE_MOTIVES, ADVENTURE_MOTIVES } from "./creature-motives.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
@@ -117,20 +118,44 @@ async function compendiumFolder(name, data = {}) {
 
 async function placePack(pack, key) {
   const folder = await compendiumFolder("Doomsong", { sorting: "m", color: "#3a0f0c" });
+  if (folder.sorting !== "m") await folder.update({ sorting: "m" });
   await pack.setFolder(folder);
   const sort = (Object.keys(CORE_PACKS).indexOf(key) + 1) * CONST.SORT_INTEGER_DENSITY;
   if (pack.sort !== sort) await pack.configure({ sort });
 }
 
+async function applyCatalogViewOrder() {
+  const current = game.settings.get("core", "collectionSortingModes");
+  const modes = { ...current };
+  const changed = [];
+  for (const [key, { name }] of Object.entries(CORE_PACKS)) {
+    const pack = game.packs.get(`world.${name}`);
+    if (pack && hasCatalogFolderOrder(key) && modes[pack.collection] !== "m") {
+      modes[pack.collection] = "m";
+      changed.push(pack);
+    }
+  }
+  if (!changed.length) return;
+  await game.settings.set("core", "collectionSortingModes", modes);
+  for (const pack of changed) pack.initializeTree();
+}
+
 async function organizeExistingCorePacks() {
   for (const [key, { type, name }] of Object.entries(CORE_PACKS)) {
     const pack = game.packs.get(`world.${name}`);
-    if (pack?.documentName === type) await placePack(pack, key);
+    if (pack?.documentName === type) {
+      await placePack(pack, key);
+      if (!pack.locked) {
+        await organizeCatalogFolders(pack, key);
+        if (key === "adventures") await updateCampaignAdventurePins(pack);
+      }
+    }
     const previous = game.packs.get(`world.doomsong-core-${key}`);
     if (previous?.documentName === type && previous.folder?.name === "Doomsong") {
       await previous.setFolder(null);
     }
   }
+  await applyCatalogViewOrder();
 }
 
 async function getPack(key) {
@@ -144,7 +169,7 @@ async function getPack(key) {
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
   await placePack(pack, key);
-  await createCatalogFolders(pack, key);
+  await organizeCatalogFolders(pack, key, { createMissing: true });
   return pack;
 }
 
@@ -346,6 +371,20 @@ async function readCatalog(corePDF, adventurePDF, pdfjs) {
   };
 }
 
+async function prepareCampaignMap(pack, pdf, book) {
+  return createCampaignAdventure(pack, pdf, `${storage()}/campaign-adventure`,
+    (page, title) => readerLink(book.path, page, title), await journalContent(pdf, book, 48));
+}
+
+async function importCatalogArt(pdfs, keys) {
+  try {
+    return await prepareCatalogBanners(MODULE, `${storage()}/catalog-banners`, pdfs, keys);
+  } catch (error) {
+    console.warn(MODULE, error);
+    return ["catalog banners"];
+  }
+}
+
 async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
   const core = source("core"), adventure = source("adventure");
   status.textContent = "Reading both books…";
@@ -358,6 +397,7 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
   const results = [];
   const artwork = createArtworkStore(corePDF, `${storage()}/item-art`);
   const portraits = createBestiaryArtworkStore(corePDF, `${storage()}/bestiary-art`);
+  const campaignPortraits = createCampaignPortraitStore(adventurePDF, `${storage()}/campaign-portraits`);
   for (const [key, definition] of Object.entries(CORE_PACKS)) {
     status.textContent = `Importing ${definition.label}…`;
     const pack = await getPack(key);
@@ -379,15 +419,18 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
       added = first.added + second.added;
     } else if (key === "bestiary") {
       added = (await createMonsters(pack, core, data.coreBestiary, portraits)).added;
-      added += (await createMonsters(pack, adventure, data.adventureBestiary, undefined, data.coreBestiary)).added;
+      added += (await createMonsters(pack, adventure, data.adventureBestiary, campaignPortraits, data.coreBestiary)).added;
     } else if (key === "scenes") {
       added = await createCoreScene(pack, corePDF);
     } else if (key === "adventures") {
-      added = await createCampaignAdventure(pack, adventurePDF, `${storage()}/campaign-adventure`,
-        (page, title) => readerLink(adventure.path, page, title), await journalContent(adventurePDF, adventure, 48));
+      added = await prepareCampaignMap(pack, adventurePDF, adventure);
     }
     results.push(`${definition.label} · ${added} added`);
   }
+  await applyCatalogViewOrder();
+  status.textContent = "Extracting compendium banners…";
+  const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF });
+  if (missingArt.length) results.push(`Artwork could not be saved for ${missingArt.join(", ")}. Rerun the import to retry.`);
   return results.join("\n");
 }
 
@@ -404,8 +447,12 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       position: { width: 650 },
       form: { closeOnSubmit: false },
       content: "<p>Opening importer…</p>",
-      buttons: [{ action: "import", label: "Import Doomsong", default: true, disabled: true,
-        callback: (_event, _button, app) => app.importBooks() }]
+      buttons: [
+        { action: "map", label: "Prepare Plaguescape map", disabled: true,
+          callback: (_event, _button, app) => app.importBooks({ mapOnly: true }) },
+        { action: "import", label: "Import Doomsong", default: true, disabled: true,
+          callback: (_event, _button, app) => app.importBooks() }
+      ]
     });
     importerWindow = this;
     this.addEventListener("render", async () => {
@@ -422,7 +469,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     const content = this.element.querySelector(".dialog-content");
     content.innerHTML = `<header class="doomsong-import-heading">
       <h1 class="blackletter">Import Doomsong</h1>
-      <p>Choose both PDFs to build the Doomsong compendiums. The adventure PDF stays in this browser.</p>
+      <p>Choose both PDFs to build the compendiums, or use only Lord Have Mercy Upon Us to prepare its map.</p>
     </header>
     <p class="doomsong-import-status" role="status"></p>
     <div class="doomsong-import-sources">${sourceFields("core", Boolean(source("core")?.path))}
@@ -456,7 +503,11 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
 
   canImport({ core, adventure, server }) {
     return Boolean(core && adventure && server && (core.files.length || server.value.trim() || source("core")?.path) &&
-      (adventure.files.length || this.adventureAvailable));
+      this.hasAdventureSource(adventure));
+  }
+
+  hasAdventureSource(input) {
+    return Boolean(input && (input.files.length || this.adventureAvailable));
   }
 
   updateControls() {
@@ -466,28 +517,48 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     const button = this.element.querySelector('button[data-action="import"]');
     button.textContent = importing ? "Working…" : "Import Doomsong";
     button.disabled = importing || !this.canImport(inputs);
+    this.element.querySelector('button[data-action="map"]').disabled = importing || !this.hasAdventureSource(inputs.adventure);
   }
 
-  async importBooks() {
+  async importBooks({ mapOnly = false } = {}) {
     if (!game.user.isGM || importing) return;
     // Foundry temporarily disables dialog buttons before running the callback.
     const inputs = this.inputs();
-    if (!this.canImport(inputs)) return;
+    if (mapOnly ? !this.hasAdventureSource(inputs.adventure) : !this.canImport(inputs)) return;
     const { core, adventure, server } = inputs;
     const adventureFile = adventure.files[0];
     importing = true;
     this.updateControls();
     const status = this.element.querySelector(".doomsong-import-status");
     try {
-      status.textContent = "Preparing the two source PDFs…";
-      if (server.value.trim()) await useServerBook("core", server.value.trim());
-      else if (core.files[0]) await uploadBook("core", core.files[0]);
+      status.textContent = mapOnly ? "Preparing the adventure PDF…" : "Preparing the two source PDFs…";
+      if (!mapOnly) {
+        if (server.value.trim()) await useServerBook("core", server.value.trim());
+        else if (core.files[0]) await uploadBook("core", core.files[0]);
+      }
       if (adventureFile) {
         await uploadBook("adventure", adventureFile);
         this.adventureAvailable = true;
       }
-      const coreURL = pdfURL(source("core").path).href;
       const adventureURL = await privateAdventureURL();
+      if (mapOnly) {
+        status.textContent = "Preparing The Plaguescape in Adventures…";
+        const pack = await getPack("adventures");
+        const missingArt = await withPDF({ url: adventureURL }, async pdf => {
+          await prepareCampaignMap(pack, pdf, source("adventure"));
+          return importCatalogArt({ adventure: pdf }, ["adventures"]);
+        });
+        if (missingArt.length) ui.notifications.warn("The map is ready. Could not save its compendium banner.");
+        const entry = (await pack.getIndex()).find(entry => entry.name === "The Plaguescape");
+        const adventure = await pack.getDocument(entry._id);
+        await adventure.sheet.render({ force: true });
+        if (this.rendered) {
+          this.refreshContent();
+          this.element.querySelector(".doomsong-import-status").textContent = "Use Import Adventure to add the map and its linked journal.";
+        }
+        return;
+      }
+      const coreURL = pdfURL(source("core").path).href;
       const summary = await withPDF({ url: coreURL }, corePDF =>
         withPDF({ url: adventureURL, isOffscreenCanvasSupported: false, isImageDecoderSupported: false },
           (adventurePDF, pdfjs) => writeCatalog(corePDF, adventurePDF, pdfjs, status)));
@@ -511,6 +582,11 @@ Hooks.once("init", () => {
   for (const book of Object.values(BOOKS)) {
     game.settings.register(MODULE, book.setting, { scope: "world", config: false, type: Object, default: {} });
   }
+  game.settings.register(MODULE, catalogBannerSetting, {
+    scope: "world", config: false, type: Object, default: {},
+    onChange: () => { if (game.ready) ui.compendium?.render(); }
+  });
+  Hooks.on("renderCompendiumDirectory", (_app, element) => renderCatalogBanners(MODULE, element));
   registerBookSharing(MODULE, openBook);
   game.settings.registerMenu(MODULE, "importer", {
     name: "Doomsong Import", label: "Open Importer",

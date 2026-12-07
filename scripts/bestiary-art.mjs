@@ -72,3 +72,20 @@ export function createBestiaryArtworkStore(pdf, directory) {
   const artwork = createPDFArtworkStore(pdf, directory, BESTIARY_CROPS, { width: 213, height: 300, size: 512 });
   return creature => artwork(bestiaryArtworkKey(creature.name));
 }
+
+// Portraits that can be separated cleanly from the campaign's stat blocks.
+const CAMPAIGN_CROPS = {
+  allardyce: [234, 42, 10, 147, 116],
+  "brother-malvern": [235, 56, 10, 143, 122],
+  "elder-malice": [237, 68, 16, 125, 115],
+  "the-mad-baker": [238, 59, 14, 154, 122],
+  snip: [242, 52, 13, 129, 122],
+  troizel: [247, 57, 14, 157, 114],
+  bellringer: [267, 83, 9, 200, 115],
+  modren: [297, 1, 57, 126, 227]
+};
+
+export function createCampaignPortraitStore(pdf, directory) {
+  const artwork = createPDFArtworkStore(pdf, directory, CAMPAIGN_CROPS, { width: 213, height: 300, size: 512 });
+  return creature => artwork(creature.name.toLowerCase().replaceAll(" ", "-"));
+}

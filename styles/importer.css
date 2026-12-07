@@ -29,6 +29,10 @@
   border: 0;
 }
 
+.compendium-sidebar [data-pack^="world.doomsong-catalog-"] .compendium-banner {
+  object-position: right center;
+}
+
 .doomsong-importer-window {
   max-inline-size: calc(100vw - 1.5rem);
 }

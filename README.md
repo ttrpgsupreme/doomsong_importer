@@ -13,7 +13,7 @@ A Foundry VTT v14+ importer for the `doomsong-rpg` system. It builds the Doomson
 3. Select both PDFs and click **Import Doomsong**. The core PDF can also be selected from Foundry’s data storage. The importer validates the books by their bookmarks and reads their published layouts.
 4. Open **Compendium Packs → Doomsong**. Run the import again to restore missing entries. The importer preserves existing documents and their links.
 
-The core PDF is stored in the world or read from the server path you select. Anyone with its Foundry file URL can open it. The adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Source links open the relevant page in Foundry’s floating PDF reader. Where available, PDF artwork is saved as WebP files in the world’s data folder.
+The core PDF is stored in the world or read from the server path you select. Anyone with its Foundry file URL can open it. The adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Source links open the relevant page in Foundry’s floating PDF reader. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
 
 ## Compendium layout
 
@@ -32,7 +32,13 @@ Foundry uses separate packs for different document types. Both books populate th
 | Scenes | 1 Welcome scene |
 | Adventures | 1 Plaguescape adventure |
 
-The Plaguescape adventure contains the map stitched from the campaign PDF and a journal organized by region and location. The importer creates no map pins, world scenes, separate campaign packs, or additional reference packs. Earlier importer packs still in **Doomsong** move to the top level of the Compendium sidebar with their contents and IDs intact.
+The importer arranges the packs and their folders in reference order. Foundry uses manual sorting for the catalog packs with multiple folders in the importing GM's client. Earlier importer packs still in **Doomsong** move to the top level of the Compendium sidebar with their contents and IDs intact.
+
+### Import just The Plaguescape
+
+Select the *Lord Have Mercy Upon Us* PDF and click **Prepare Plaguescape map**. This prepares only **Doomsong → Adventures → The Plaguescape** and opens Foundry's adventure sheet. Click **Import Adventure** to bring the map and its linked location journal into the world together. Region and location pins open their journal pages, which link to the PDF.
+
+When the active GM opens the world, the importer adds missing pins to an existing Plaguescape adventure in the compendium. A scene already imported into the world keeps its current contents.
 
 The reference’s names and folders guide the layout. Descriptions and results come from the PDFs. Some reference entries contain custom artwork, editorial copy, or automation the PDFs do not supply. Content from other campaign books and system extensions is outside this two-PDF import.
 

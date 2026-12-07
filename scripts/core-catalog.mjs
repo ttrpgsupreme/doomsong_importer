@@ -31,12 +31,23 @@ const catalogFolders = {
   adventures: ["Lord Have Mercy Upon Us"]
 };
 
-export async function createCatalogFolders(pack, key) {
-  const existing = new Set(pack.folders.map(folder => folder.name));
+export function hasCatalogFolderOrder(key) {
+  return (catalogFolders[key]?.length ?? 0) > 1;
+}
+
+export async function organizeCatalogFolders(pack, key, { createMissing = false } = {}) {
+  const existing = new Map(pack.folders.filter(folder => !folder.folder).map(folder => [folder.name, folder]));
   const type = pack.documentName;
   const sorting = key === "traits" || key === "abilities" ? "a" : "m";
-  const missing = (catalogFolders[key] ?? []).flatMap((name, index) => existing.has(name) ? [] :
-    [{ name, type, sorting, sort: (index + 1) * CONST.SORT_INTEGER_DENSITY }]);
+  const missing = [], updates = [];
+  for (const [index, name] of (catalogFolders[key] ?? []).entries()) {
+    const sort = (index + 1) * CONST.SORT_INTEGER_DENSITY;
+    const folder = existing.get(name);
+    if (folder) {
+      if (folder.sort !== sort || folder.sorting !== sorting) updates.push({ _id: folder.id, sort, sorting });
+    } else if (createMissing) missing.push({ name, type, sort, sorting });
+  }
+  if (updates.length) await foundry.documents.Folder.updateDocuments(updates, { pack: pack.collection });
   if (missing.length) await foundry.documents.Folder.createDocuments(missing, { pack: pack.collection });
 }
 
