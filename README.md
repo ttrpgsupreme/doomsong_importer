@@ -36,10 +36,14 @@ The importer arranges the packs and their folders in reference order. Foundry us
 
 ### Import just The Plaguescape
 
-Select the *Lord Have Mercy Upon Us* PDF and click **Prepare Plaguescape map**. This prepares only **Doomsong → Adventures → The Plaguescape** and opens Foundry's adventure sheet. Click **Import Adventure** to bring the map and its linked location journal into the world together. Region and location pins open their journal pages, which link to the PDF.
+Select the *Lord Have Mercy Upon Us* PDF and click **Prepare Plaguescape map**. This prepares only **Doomsong → Adventures → The Plaguescape** and opens Foundry's adventure sheet. Click **Import Adventure** to bring in the overview, its linked location journal, and 70 gridless location scenes grouped by region. These include the Crossroads, the Bultchways, and both Leech Market layouts. Region and location pins open their journal pages, where available location-map links open scenes for the GM.
 
-When the active GM opens the world, the importer adds missing pins to an existing Plaguescape adventure in the compendium. A scene already imported into the world keeps its current contents.
+Run **Prepare Plaguescape map** again to add missing scenes to an existing adventure in the compendium. These scenes are available the next time you use Foundry’s **Import Adventure**.
 
-The reference’s names and folders guide the layout. Descriptions and results come from the PDFs. Some reference entries contain custom artwork, editorial copy, or automation the PDFs do not supply. Content from other campaign books and system extensions is outside this two-PDF import.
+### Fill the Doomsong system calendar
+
+Open **Calendar of Painyme** in the importer, select that PDF, and click **Load calendar data**. This fills the system’s built-in calendar with 16 weeks of signs and weather, 80 days of readings, and the four seasonal holy days. Importing the campaign or preparing its map also adds the Leech Market’s weekly route. Calendar data is stored in the world and uses the system’s existing widget.
+
+The reference’s names and folders guide the layout. Descriptions and results come from the PDFs. Some reference entries contain custom artwork, editorial copy, or automation the PDFs do not supply.
 
 Players can observe the item, journal, and roll table packs by default. Bestiary, Scenes, and Adventures are GM-only by default.

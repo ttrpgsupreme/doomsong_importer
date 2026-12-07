@@ -1,4 +1,5 @@
 import { campaignLocations, campaignRegions } from "./campaign-adventure-layout.mjs";
+import { addCampaignLocationScenes } from "./campaign-location-scenes.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { gridlessScene, openSceneAssetStore, renderSceneSpread } from "./scene-assets.mjs";
 
@@ -6,6 +7,24 @@ const title = "The Plaguescape";
 const mapWidth = 5005;
 const mapHeight = 3535;
 const coordinateWidth = 2007;
+
+function linkLocationMaps(scenes, journal) {
+  const titles = new Map(campaignLocations.map(([name, page]) => [page, name]));
+  const pages = new Map(journal.pages.map(page => [page.name, page]));
+  let changed = false;
+  for (const scene of scenes) {
+    const number = scene.flags?.doomsong_importer?.locationMapPage;
+    if (!number) continue;
+    const page = pages.get(titles.get(number)) ??
+      (number >= 208 ? pages.get(campaignRegions.find(([, start, end]) => number >= start && number < end)?.[0]) : undefined);
+    if (!page?.text) continue;
+    const reference = `@UUID[Scene.${scene._id}]`;
+    if (page.text.content?.includes(reference)) continue;
+    page.text.content = (page.text.content ?? "") + `<p>${reference}{Open map · ${escapeHTML(scene.name)}}</p>`;
+    changed = true;
+  }
+  return changed;
+}
 
 function addMapNotes(scene, journal) {
   const pages = new Map(journal.pages.map(page => [page.name, page._id]));
@@ -48,15 +67,27 @@ export async function updateCampaignAdventurePins(pack, entry) {
   return added;
 }
 
-export async function createCampaignAdventure(pack, pdf, directory, link, description) {
+export async function createCampaignAdventure(pack, pdf, contents, directory, link, description, progress) {
   const name = title;
   const entry = (await pack.getIndex()).find(row => row.name === name);
+  const save = await openSceneAssetStore(directory);
   if (entry) {
-    await updateCampaignAdventurePins(pack, entry);
-    return 0;
+    const adventure = await pack.getDocument(entry._id);
+    const data = adventure.toObject();
+    const overview = data.scenes.find(scene => scene.name === name);
+    const guide = data.journal.find(journal => journal.name === name);
+    if (!overview?.folder || !guide) throw new Error("The Plaguescape Adventure is missing its overview scene or journal.");
+    const maps = await addCampaignLocationScenes(pdf, contents, save, data, overview.folder, progress);
+    const notes = addMapNotes(overview, guide);
+    const links = linkLocationMaps(data.scenes, guide);
+    if (maps || notes || links) await adventure.update({
+      ...(maps ? { folders: data.folders } : {}),
+      ...(maps || notes ? { scenes: data.scenes } : {}),
+      ...(links ? { journal: data.journal } : {})
+    });
+    return { adventures: 0, maps };
   }
   const width = mapWidth, height = mapHeight;
-  const save = await openSceneAssetStore(directory);
   const map = await save("plaguescape-spread", () => renderSceneSpread(pdf, 50, width, height));
   const randomID = () => foundry.utils.randomID();
   const sceneFolder = randomID(), journalFolder = randomID(), journalId = randomID();
@@ -88,11 +119,14 @@ export async function createCampaignAdventure(pack, pdf, directory, link, descri
     }))
   };
   addMapNotes(scene, journal);
-  await pack.documentClass.create({
+  const data = {
     name, img: map.thumb, description, folder: pack.folders.find(folder => folder.name === "Lord Have Mercy Upon Us")?.id,
     folders: [folder(sceneFolder, "Scene"), folder(journalFolder, "JournalEntry")],
     scenes: [{ ...scene, _id: randomID(), folder: sceneFolder }],
     journal: [journal]
-  }, { pack: pack.collection });
-  return 1;
+  };
+  const maps = await addCampaignLocationScenes(pdf, contents, save, data, sceneFolder, progress);
+  linkLocationMaps(data.scenes, journal);
+  await pack.documentClass.create(data, { pack: pack.collection });
+  return { adventures: 1, maps };
 }

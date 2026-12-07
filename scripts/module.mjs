@@ -2,7 +2,9 @@ import { coreBestiaryName, readBestiary } from "./bestiary.mjs";
 import { createBestiaryArtworkStore, createCampaignPortraitStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { createBookTables, readReferenceTables } from "./book-tables.mjs";
+import { importCampaignSchedule, importNativeCalendar, registerCalendarContent } from "./calendar-content.mjs";
 import { createCampaignAdventure, updateCampaignAdventurePins } from "./campaign-adventure.mjs";
+import { viewCampaignLocationLink } from "./campaign-location-scenes.mjs";
 import { catalogBannerSetting, prepareCatalogBanners, renderCatalogBanners } from "./catalog-art.mjs";
 import {
   campaignSource, readCampaignBestiary, readCampaignConditions, readCampaignEquipment, readCampaignMagic, readCampaignTables
@@ -371,9 +373,21 @@ async function readCatalog(corePDF, adventurePDF, pdfjs) {
   };
 }
 
-async function prepareCampaignMap(pack, pdf, book) {
-  return createCampaignAdventure(pack, pdf, `${storage()}/campaign-adventure`,
-    (page, title) => readerLink(book.path, page, title), await journalContent(pdf, book, 48));
+async function prepareCampaignMap(pack, pdf, book, status) {
+  const contents = book.contents?.length ? book.contents : await readAdventureContents(pdf);
+  return createCampaignAdventure(pack, pdf, contents, `${storage()}/campaign-adventure`,
+    (page, title) => readerLink(book.path, page, title), await journalContent(pdf, book, 48),
+    text => { status.textContent = text; });
+}
+
+async function prepareCampaignCalendar(pdf) {
+  try {
+    await importCampaignSchedule(pdf);
+    return true;
+  } catch (error) {
+    console.warn(MODULE, error);
+    return false;
+  }
 }
 
 async function importCatalogArt(pdfs, keys) {
@@ -423,7 +437,9 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
     } else if (key === "scenes") {
       added = await createCoreScene(pack, corePDF);
     } else if (key === "adventures") {
-      added = await prepareCampaignMap(pack, adventurePDF, adventure);
+      const prepared = await prepareCampaignMap(pack, adventurePDF, adventure, status);
+      results.push(`${definition.label} · ${prepared.adventures} added, ${prepared.maps} location maps added`);
+      continue;
     }
     results.push(`${definition.label} · ${added} added`);
   }
@@ -431,6 +447,7 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
   status.textContent = "Extracting compendium banners…";
   const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF });
   if (missingArt.length) results.push(`Artwork could not be saved for ${missingArt.join(", ")}. Rerun the import to retry.`);
+  if (!await prepareCampaignCalendar(adventurePDF)) results.push("Could not read the Leech Market route for the calendar.");
   return results.join("\n");
 }
 
@@ -448,6 +465,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       form: { closeOnSubmit: false },
       content: "<p>Opening importer…</p>",
       buttons: [
+        { action: "calendar", label: "Load calendar data", disabled: true,
+          callback: (_event, _button, app) => app.importCalendar() },
         { action: "map", label: "Prepare Plaguescape map", disabled: true,
           callback: (_event, _button, app) => app.importBooks({ mapOnly: true }) },
         { action: "import", label: "Import Doomsong", default: true, disabled: true,
@@ -473,13 +492,19 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     </header>
     <p class="doomsong-import-status" role="status"></p>
     <div class="doomsong-import-sources">${sourceFields("core", Boolean(source("core")?.path))}
-      ${sourceFields("adventure", this.adventureAvailable)}</div>`;
-    const { core, adventure, server } = this.inputs();
+      ${sourceFields("adventure", this.adventureAvailable)}
+      <details class="doomsong-import-disclosure">
+        <summary>Calendar of Painyme</summary>
+        <p class="doomsong-import-hint">Load this PDF to fill the system’s calendar and weather widget.</p>
+        <input type="file" name="calendarPDF" aria-label="Calendar of Painyme PDF" accept=".pdf,application/pdf">
+      </details></div>`;
+    const { core, adventure, server, calendar } = this.inputs();
     core.addEventListener("change", () => {
       if (core.files.length) server.value = "";
       this.updateControls();
     });
     adventure.addEventListener("change", () => this.updateControls());
+    calendar.addEventListener("change", () => this.updateControls());
     server.addEventListener("input", () => {
       if (server.value.trim()) core.value = "";
       this.updateControls();
@@ -498,7 +523,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
   inputs() {
     return { core: this.element.querySelector('[data-import-book="core"] input[type="file"]'),
       adventure: this.element.querySelector('[data-import-book="adventure"] input[type="file"]'),
-      server: this.element.querySelector('[name="serverPDF"]') };
+      server: this.element.querySelector('[name="serverPDF"]'),
+      calendar: this.element.querySelector('[name="calendarPDF"]') };
   }
 
   canImport({ core, adventure, server }) {
@@ -518,6 +544,29 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     button.textContent = importing ? "Working…" : "Import Doomsong";
     button.disabled = importing || !this.canImport(inputs);
     this.element.querySelector('button[data-action="map"]').disabled = importing || !this.hasAdventureSource(inputs.adventure);
+    this.element.querySelector('button[data-action="calendar"]').disabled = importing || !inputs.calendar?.files.length;
+  }
+
+  async importCalendar() {
+    if (!game.user.isGM || importing) return;
+    const { calendar } = this.inputs();
+    if (!calendar?.files[0]) return;
+    importing = true;
+    this.updateControls();
+    const status = this.element.querySelector(".doomsong-import-status");
+    try {
+      status.textContent = "Reading the Calendar of Painyme…";
+      await importNativeCalendar(calendar.files[0]);
+      calendar.value = "";
+      status.textContent = "The system calendar has its imported days, signs, and weather.";
+    } catch (error) {
+      console.error(MODULE, error);
+      status.textContent = error.message;
+      ui.notifications.error(error.message);
+    } finally {
+      importing = false;
+      if (this.rendered) this.updateControls();
+    }
   }
 
   async importBooks({ mapOnly = false } = {}) {
@@ -545,7 +594,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         status.textContent = "Preparing The Plaguescape in Adventures…";
         const pack = await getPack("adventures");
         const missingArt = await withPDF({ url: adventureURL }, async pdf => {
-          await prepareCampaignMap(pack, pdf, source("adventure"));
+          await prepareCampaignMap(pack, pdf, source("adventure"), status);
+          if (!await prepareCampaignCalendar(pdf)) ui.notifications.warn("Could not read the Leech Market route for the calendar.");
           return importCatalogArt({ adventure: pdf }, ["adventures"]);
         });
         if (missingArt.length) ui.notifications.warn("The map is ready. Could not save its compendium banner.");
@@ -554,7 +604,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         await adventure.sheet.render({ force: true });
         if (this.rendered) {
           this.refreshContent();
-          this.element.querySelector(".doomsong-import-status").textContent = "Use Import Adventure to add the map and its linked journal.";
+          this.element.querySelector(".doomsong-import-status").textContent = "Use Import Adventure to add the overview, location maps, and linked journal.";
         }
         return;
       }
@@ -588,6 +638,7 @@ Hooks.once("init", () => {
   });
   Hooks.on("renderCompendiumDirectory", (_app, element) => renderCatalogBanners(MODULE, element));
   registerBookSharing(MODULE, openBook);
+  registerCalendarContent();
   game.settings.registerMenu(MODULE, "importer", {
     name: "Doomsong Import", label: "Open Importer",
     hint: "Use the core and Lord Have Mercy Upon Us PDFs to build the Doomsong compendiums.",
@@ -603,6 +654,7 @@ Hooks.once("ready", () => {
   document.addEventListener("click", event => {
     if (event.defaultPrevented || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (viewCampaignLocationLink(event)) return;
     const anchor = event.target.closest?.("a[href]");
     if (!anchor) return;
     const href = anchor.getAttribute("href");
