@@ -17,6 +17,7 @@ import { readItems, ITEM_PACKS } from "./items.mjs";
 import { formatJournalHTML } from "./journal-format.mjs";
 import { readJournalSection } from "./journal-text.mjs";
 import { withPDF } from "./pdf-source.mjs";
+import { importPlagueTotems, plagueTotemCondition, registerPlagueTotems } from "./plague-totems.mjs";
 import { hasPrivateAdventure, LOCAL_ADVENTURE, privateAdventureURL, savePrivateAdventure } from "./private-adventure.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { itemData, npcActions, npcTraits } from "./current-system.mjs";
@@ -211,6 +212,12 @@ async function createCoreScene(pack, pdf) {
   return 1;
 }
 
+function plagueTotemMove(move) {
+  const variant = /^(Totem uncleansed|Totem cleansed) · (.+)$/.exec(move.name);
+  const when = variant && plagueTotemCondition(Number(move.act), variant[1] === "Totem cleansed");
+  return when ? { ...move, name: variant[2], when: move.when?.tracker ? move.when : when } : move;
+}
+
 async function createMonsters(pack, book, creatures, artwork, baseCreatures = []) {
   const core = book.path !== LOCAL_ADVENTURE;
   const entries = await pack.getIndex({ fields: ["img", `flags.${MODULE}.creature`] });
@@ -235,7 +242,9 @@ async function createMonsters(pack, book, creatures, artwork, baseCreatures = []
     const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
     const img = artwork && defaultImage ? await artwork(creature) : undefined;
     const base = byName.get(creature.inherits?.toLowerCase());
-    const moves = npcActions([...(base?.moves ?? []), ...creature.moves]);
+    const fatherPlague = !core && creature.name === "Father Plague";
+    const rawMoves = npcActions([...(base?.moves ?? []), ...creature.moves]);
+    const moves = fatherPlague ? rawMoves.map(plagueTotemMove) : rawMoves;
     if (entry) {
       const changes = {};
       if (img) changes.img = img;
@@ -253,6 +262,18 @@ async function createMonsters(pack, book, creatures, artwork, baseCreatures = []
         if (!core && moves.length && !actor.system.moves?.length) {
           changes["system.moves"] = moves;
           updatedActions++;
+        } else if (fatherPlague && actor.system.moves?.length) {
+          const publishedMoves = new Set(rawMoves.map(move => `${move.act}:${move.name}`));
+          const migrated = actor.system.moves.map(move => publishedMoves.has(`${move.act}:${move.name}`)
+            ? plagueTotemMove(move) : move);
+          if (migrated.some((move, index) => move !== actor.system.moves[index])) {
+            changes["system.moves"] = migrated;
+            updatedActions++;
+          }
+        }
+        if (fatherPlague && actor.system.extraDice?.length === 1 && actor.system.extraDice[0].count === 1 &&
+            !actor.system.extraDice[0].when?.tracker && (changes["system.moves"] || moves.some(move => move.when))) {
+          changes["system.extraDice"] = [{ ...actor.system.extraDice[0], when: plagueTotemCondition(0, false) }];
         }
       }
       if (Object.keys(changes).length) actorUpdates.push({ _id: entry._id, ...changes });
@@ -281,7 +302,7 @@ async function createMonsters(pack, book, creatures, artwork, baseCreatures = []
         abilities: Array.from(abilities, ([name, text]) => ({name, text: `<p>${escapeHTML(text)}</p>`})),
         large: /\blarge\b/i.test(creature.vibes ?? ""),
         major: Boolean(dice),
-        extraDice: dice === "three" ? [{ count: 1 }] : [],
+        extraDice: dice === "three" ? [{ count: 1, ...(fatherPlague ? { when: plagueTotemCondition(0, false) } : {}) }] : [],
         description,
         notes: `${motives}${notes}<p>${readerLink(book.path, page, `${BOOKS[core ? "core" : "adventure"].title}, p. ${page - 2}`)}</p>${related}`
       }
@@ -376,13 +397,19 @@ async function prepareCampaignMap(pack, pdf, book, status) {
 }
 
 async function prepareCampaignCalendar(pdf) {
-  try {
-    await importCampaignSchedule(pdf);
-    return true;
-  } catch (error) {
-    console.warn(MODULE, error);
-    return false;
+  const [schedule, tracker] = await Promise.allSettled([importCampaignSchedule(pdf), importPlagueTotems(pdf)]);
+  const messages = [];
+  if (schedule.status === "rejected") {
+    console.warn(MODULE, schedule.reason);
+    messages.push("Could not read the Leech Market route for the calendar.");
   }
+  if (tracker.status === "rejected") {
+    console.warn(MODULE, tracker.reason);
+    messages.push(`Could not load the Plague Totems tracker. ${tracker.reason.message}`);
+  } else if (tracker.value) {
+    messages.push("Plague Totems ready on the GM’s date bar.");
+  }
+  return messages;
 }
 
 async function importCatalogArt(pdfs, keys) {
@@ -442,7 +469,7 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
   status.textContent = "Extracting compendium banners…";
   const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF });
   if (missingArt.length) results.push(`Artwork could not be saved for ${missingArt.join(", ")}. Rerun the import to retry.`);
-  if (!await prepareCampaignCalendar(adventurePDF)) results.push("Could not read the Leech Market route for the calendar.");
+  results.push(...await prepareCampaignCalendar(adventurePDF));
   return results.join("\n");
 }
 
@@ -607,9 +634,10 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       if (mapOnly) {
         status.textContent = "Preparing The Plaguescape in Adventures…";
         const pack = await getPack("adventures");
+        const messages = [];
         const missingArt = await withPDF({ url: adventureURL }, async pdf => {
           await prepareCampaignMap(pack, pdf, source("adventure"), status);
-          if (!await prepareCampaignCalendar(pdf)) ui.notifications.warn("Could not read the Leech Market route for the calendar.");
+          messages.push(...await prepareCampaignCalendar(pdf));
           return importCatalogArt({ adventure: pdf }, ["adventures"]);
         });
         if (missingArt.length) ui.notifications.warn("The map is ready. Could not save its compendium banner.");
@@ -617,7 +645,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         const document = await pack.getDocument(entry._id);
         await document.sheet.render({ force: true });
         adventure.value = "";
-        status.textContent = "Use Import Adventure to add the overview, location maps, and linked journal.";
+        status.textContent = ["Use Import Adventure to add the overview, location maps, and linked journal.", ...messages].join("\n");
         return;
       }
       const coreURL = pdfURL(source("core").path).href;
@@ -651,6 +679,7 @@ Hooks.once("init", () => {
   Hooks.on("renderCompendiumDirectory", (_app, element) => renderCatalogBanners(MODULE, element));
   registerBookSharing(MODULE, openBook);
   registerCalendarContent();
+  registerPlagueTotems();
   game.settings.registerMenu(MODULE, "importer", {
     name: "Doomsong Import", label: "Open Importer",
     hint: "Use the core and Lord Have Mercy Upon Us PDFs to build the Doomsong compendiums.",

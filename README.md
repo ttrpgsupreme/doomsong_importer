@@ -44,6 +44,12 @@ Run **Prepare Plaguescape Map** again to add missing scenes to an existing adven
 
 Select the calendar PDF in the **Calendar of Painyme** row and click **Load Calendar Data**. This fills the system’s built-in calendar with 16 weeks of signs and weather, 80 days of readings, and the four seasonal holy days. Importing the campaign or preparing its map also adds the Leech Market’s weekly route. Calendar data is stored in the world and uses the system’s existing widget.
 
+### Track the Plague Totems
+
+Run **Import Doomsong** or **Prepare Plaguescape Map** with *Lord Have Mercy Upon Us* to add **The Plague Totems** to the GM’s date bar. The tracker reads the seven totems, cleansing rituals, prophecies, and consequences from the adventure PDF. Doomsong tracks who holds each totem and puts the finale on the calendar after all seven are cleansed. Rerunning the importer preserves the world’s tracker progress.
+
+Use the full import to populate the abilities awarded on first touch and to update the Father Plague entry in the Bestiary compendium. The system uses the tracker to select the appropriate actions and dice for that entry.
+
 The reference’s names and folders guide the layout. Descriptions and results come from the PDFs. Some reference entries contain custom artwork, editorial copy, or automation the PDFs do not supply.
 
 Players can observe the item, journal, and roll table packs by default. Bestiary, Scenes, and Adventures are GM-only by default.
