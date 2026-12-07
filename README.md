@@ -16,14 +16,29 @@ The core and adventure importers identify the books by their chapter bookmarks. 
 
 ## Compendium layout
 
-The importer creates the packs it needs when you import content. Equipment, Abilities, Occult Abilities, Tables, and Bestiary use the supplied content module’s labels and order under **Doomsong**. The importer works directly from your PDFs without the supplied content module enabled.
+A full core import creates these compendiums under **Doomsong**, in the same order as the supplied `doomsong-content` reference. The reference module is used for development checks. The installed importer reads your PDF directly and needs no reference module or reference data files.
 
-Core PDF journals go under **Doomsong PDF References**. The adventure journals, location scenes, and other adventure-specific material stay together under **Lord Have Mercy Upon Us**.
+| Compendium | Foundry type | Entries |
+| --- | --- | --- |
+| Equipment | Item | 60 |
+| Traits | Item | 87 |
+| Conditions & Injuries | Item | 40 |
+| Abilities | Item | 44 |
+| Occult Abilities | Item | 71 |
+| The Traitor Gods | Journal | 1 journal with 13 pages |
+| Tables | Roll Table | 21 advancement, discovery, training, and empowerment tables |
+| Bestiary | Actor | 105 |
+| Scenes | Scene | 1 Welcome scene made from the PDF cover |
+| Adventures | Adventure | Empty, as in the supplied reference |
+
+Entry names and pack folders follow the reference. Descriptions and results use the PDF's wording with line wraps and broken glyph runs cleaned up. Some reference entries have editor-written descriptions or artwork. For example, six permanent injuries share the printed **Missing X** rule, and the Welcome scene uses a crop of the book cover. The import gives entries their own Foundry IDs.
+
+Core PDF journals and the extra Life Path and occult vow tables go under **Doomsong PDF References**. The adventure journals, location scenes, and other adventure-specific material stay together under **Lord Have Mercy Upon Us**. Previous core packs keep their contents and IDs. Packs from earlier imports under **Doomsong** move to **Doomsong Previous Imports** or **Doomsong PDF References**.
 
 ## Import the core rulebook
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
-2. Go to **Configure Settings → Module Settings → Doomsong Core Import** and click **Open Importer**. Select your core rulebook PDF and click **Upload PDF**.
+2. Go to **Configure Settings → Module Settings → Doomsong Core Import** and click **Open Importer**. Select your core rulebook PDF and click **Load PDF**.
 3. Click **Import selected content** for the default selection, or open **Choose content** to adjust the chapters, compendiums, and artwork. Find the packs under **Compendium Packs → Doomsong**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
 
 The importer stores the core PDF as a file in the world's data folder. Anyone who can reach the Foundry file URL can open it. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Click **×** to close the reader or **Minimize** to keep it ready for quick reopening. Use **Pop out** to open the current page in a separate browser window.
@@ -42,21 +57,13 @@ Select **Include major illustrations in journal text** in either importer to emb
 
 **Life Path and occult vow roll tables** imports Origin, the heresy zodiacs, numbered branches, and occult vows as native RollTables. Results link to the next table where the source identifies it, or to the relevant PDF page. Use the printed rules for choices, Doomcoin branches, and tracking unique results. **Check and damage reference journal** adds editable lookups for Special Checks, Damage, Example Effects, and the Phlegethary firebomb. The Phlegethary ability links to that lookup when both are imported.
 
-Importing the core roll tables adds **Roll Up a Doomsong Character** to the world’s Macro Directory. Run it with the core PDF uploaded. The macro automatically rolls Origin, chooses branches, follows the printed Paths boxes, and creates a player actor without prompting. It sets the birth name, traits, defining trait, goal, and recognized stat, XP, gear, and ability changes. Each copy of a rolled gear item appears on the character sheet. The biography records each roll with links to the source, including narrative effects and any item names the importer could not resolve. If the source text does not yield a continuation, the macro rolls a Guild motive and records the fallback.
+Importing Life Path and occult vow tables adds **Roll Up a Doomsong Character** to the world’s Macro Directory. Run it with the core PDF uploaded. The macro automatically rolls Origin, chooses branches, follows the printed Paths boxes, and creates a player actor without prompting. It sets the birth name, traits, defining trait, goal, and recognized stat, XP, gear, and ability changes. Each copy of a rolled gear item appears on the character sheet. The biography records each roll with links to the source, including narrative effects and any item names the importer could not resolve. If the source text does not yield a continuation, the macro rolls a Guild motive and records the fallback.
 
 **Bestiary** contains NPC actors for full statblocks, limited beasts and familiars, and the patron-specific husk variants. The import fills toughness, footing, traits, passive abilities, and actions by Act, including inherited moves for variants. Both actor importers include Wants and Hates in Notes and add a **Book Description** section to the actor description where matching prose is available. Rerunning the import can refresh an unedited generated description while preserving other notes. Source links open the original statblock.
 
 With **Use PDF artwork for items and creatures** selected, 78 of the 105 bestiary entries can receive portraits from the rulebook. Related creatures share an illustration when the book provides one for their family. Entries without a suitable illustration use Foundry's default portrait. Rerun the bestiary import to fill default portraits in an existing pack. Custom portraits are preserved.
 
-The compendiums start with GM-only access. Run the importer again to add chapters or restore missing entries. Existing actor and item entries retain their edits. If the core PDF is already uploaded, the importer can reuse it.
-
-| Item compendium | Contents |
-| --- | --- |
-| **Equipment** | 53 entries from the core book's weapon and armour examples, coinpurses, consumables, and alchemical substances. |
-| **Abilities** | 45 standard abilities, with level text stored on a single item per ability. |
-| **Occult Abilities** | 71 abilities in shared and patron folders, with level text where applicable. |
-
-Item notes link back to the source page. The artwork option also crops item illustrations and patron emblems into icons stored in your world's data folder. Entries without an individual illustration use shared category or patron artwork. Run the item import again to fill existing default icons. Your custom item images are preserved.
+The catalog's Bestiary, Scenes, and Adventures packs are GM-only by default. Players can observe the other catalog packs. Supplemental PDF and adventure packs start GM-only. Reruns restore missing entries and preserve existing actor and item edits. Source links on items open the relevant PDF page. The artwork option crops item illustrations and patron emblems into local icons and fills default icons without replacing custom artwork.
 
 ## Import Lord Have Mercy Upon Us
 

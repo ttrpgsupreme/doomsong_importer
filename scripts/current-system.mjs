@@ -8,7 +8,10 @@ export function itemData(item, source) {
   const description = notes + ranks.map(({ rank, text }) =>
     `<p>${ranks.length > 1 ? `<strong>Level ${rank}.</strong> ` : ""}${escapeHTML(text)}</p>`).join("") + `<p>${source}</p>`;
   const system = { description };
-  if (type === "ability") Object.assign(system, { level: 1, maxLevel: ranks.at(-1)?.rank ?? 1, source: legacy.page });
+  if (type === "trait" || type === "condition") Object.assign(system, legacy);
+  if (type === "ability") Object.assign(system, { level: 1,
+    maxLevel: Object.hasOwn(legacy, "maxLevel") ? legacy.maxLevel : ranks.at(-1)?.rank ?? 1,
+    source: legacy.page });
   if (type === "weapon" || type === "armour") {
     const config = CONFIG.DOOMSONG;
     const properties = type === "weapon" ? config.WEAPON_PROPERTIES : config.ARMOUR_PROPERTIES;
@@ -18,12 +21,13 @@ export function itemData(item, source) {
     if (type === "weapon") {
       system.damageType = { attack_b: "bludgeoning", attack_s: "slashing", attack_p: "piercing" }[legacy.attack_type] ?? "none";
       system.slots = system.properties.includes("twoHanded") ? 2 : 1;
+      if (legacy.material) system.material = legacy.material;
     } else if (Number.isFinite(legacy.protection)) {
       system.bonus = legacy.protection - config.BASE_PROTECTION -
         system.properties.reduce((sum, key) => sum + (properties[key].protection ?? 0), 0);
     }
   }
-  if (type === "gear" && item.folder === "Consumables") system.consumable = true;
+  if (type === "gear" && (item.folder === "Consumables" || legacy.consumable)) system.consumable = true;
   if (type === "gear" && item.folder === "Armour") return { type: "armour", system: { ...system, shield: true } };
   return { type, system };
 }

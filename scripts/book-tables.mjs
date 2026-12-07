@@ -92,6 +92,54 @@ function extract(runs, layout) {
 const fixHeading = text => text.replace(/\b([A-Z]) +(?=[a-z])/g, "$1")
   .replace(/Of ficer/g, "Officer").replace(/Clif fs/g, "Cliffs");
 
+const referenceTableLayouts = [
+  [117, "Advancement", [["Training", 0], ["Discovery", 1]]],
+  [118, "Discovery Tables", [["Alchemical Discovery", 0], ["Erudite Discovery", 1], ["Medical Discovery", 2]]],
+  [119, "Combat Training Tables", ["Finesse", "Brutality", "Skirmishing", "Support", "Warfare"]
+    .map((name, group) => [`${name} Combat Training`, group])],
+  [170, "Empowerment", [["Chance: Skull", 0, 77, 157], ["Chance: Crest", 0, 157, 246]]],
+  [172, "Empowerment", [["Feast", 0]]],
+  [174, "Empowerment", [["Frenzy: Sacrament", 0, 79, 254], ["Frenzy: Vengeful Sacrament", 0, 254, 436]]],
+  [182, "Empowerment", [["Oblivion", 0]]],
+  [184, "Empowerment", [["Panic: Bonfire", 0, 77, 245]]],
+  [190, "Empowerment", [["Toil: The Wheel", 0]]],
+  [192, "Empowerment", [["Voracity: Other", 0, 80, 198], ["Voracity: Landed", 0, 198, 314], ["Voracity: Royalty", 0, 314, 441]]]
+];
+
+export async function readReferenceTables(pdf) {
+  const tables = [];
+  for (const [page, folder, layouts] of referenceTableLayouts) {
+    const runs = await readBookRuns(pdf, page);
+    const markers = runs.filter(run => run.x >= 55 && run.x < 73 && run.y >= 51 && run.height >= 8.2 && run.height < 10);
+    const groups = ranges(markers, 1, 6);
+    if (groups.length !== Math.max(...layouts.map(([, group]) => group)) + 1) {
+      throw new Error(`Could not verify the roll table ranges on PDF page ${page}.`);
+    }
+    for (const [name, group, left = 77, right = 439] of layouts) {
+      const boundaries = name === "Discovery" ? [140, 128, 67, 51] : null;
+      const rows = groups[group].map(({ y, range }, index, marks) => {
+        const upper = boundaries?.[index] ?? (index ? (marks[index - 1].y + y) / 2 : y + (page <= 119 ? 7 : 12));
+        const lower = boundaries?.[index + 1] ?? (index < marks.length - 1 ? (marks[index + 1].y + y) / 2 : y - 12);
+        const body = runs.filter(run => run.x >= left && run.x < right && run.y <= upper && run.y > lower &&
+          (run.height >= 4 && run.height < 7.7 || page === 117 && run.height < 10));
+        const text = positionedText(body);
+        const label = boundaries && index === 1 ? name : text.split(/\.(?: |$)/)[0];
+        return { range, text, label };
+      });
+      if (rows.some(row => !row.text)) throw new Error(`Could not read all results for ${name} on PDF page ${page}.`);
+      const combined = [];
+      for (const row of rows) {
+        const prior = combined.at(-1);
+        if (name === "Chance: Skull" && prior?.text === row.text) prior.range = [prior.range[0], row.range[1]];
+        else combined.push(row);
+      }
+      tables.push({ id: `reference-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+        name, page, folder, formula: "1d6", rows: combined });
+    }
+  }
+  return tables;
+}
+
 function lifePathName(runs, start, end, y) {
   const headings = runs.filter(r => r.x >= start && r.x < end && r.y > y + 7 && r.height >= 26 &&
     r.height <= 53 && r.text !== "Paths" && r.text.length > 1).sort((a, b) => a.y - b.y);
@@ -339,7 +387,7 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
   const targets = new Map();
   for (const table of tables) {
     // Core branch references remain valid when a missing table is restored later.
-    const id = ids.get(table.id) ?? (book === "core"
+    const id = ids.get(table.id) ?? (book === "core" && !table.id.startsWith("reference-")
       ? table.id.replaceAll("-", "").padStart(16, "0") : foundry.utils.randomID());
     if (!targets.has(table.page)) targets.set(table.page, []);
     targets.get(table.page).push({ id, key: table.id, name: table.name, uuid: pack.getUuid(id) });
@@ -364,7 +412,7 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
       description: `<p>${source}</p>${table.note ? `<p>${escapeHTML(table.note)}</p>` : ""}${omen}`,
       flags: { [moduleId]: { pdfTable: table.id, sourcePage: table.page } },
       results: table.rows.map(row => {
-        const name = row.source || row.text.length < 66 ? row.text : row.text.split(/\.(?: |$)/)[0].slice(0, 65);
+        const name = row.label ?? (row.source || row.text.length < 66 ? row.text : row.text.split(/\.(?: |$)/)[0].slice(0, 65));
         return { type: "text", weight: 1, range: row.range, name,
           description: resultHTML(row, book, sourceLink, targets, pageCount) };
       })

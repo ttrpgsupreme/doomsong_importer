@@ -2,15 +2,15 @@ import { withPDF } from "./pdf-source.mjs";
 import { pdfURL, viewerURL } from "./reader.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { generateCharacter, readCharacterSources } from "./character-paths.mjs";
+import { catalogPackName } from "./core-catalog.mjs";
 import { itemData, npcTraits } from "./current-system.mjs";
 import { readItems } from "./items.mjs";
 
 const MODULE = "doomsong_importer";
-const CORE = "world.doomsong-core-";
 
 async function findItems(names, pdfItems, book) {
   if (!names.size) return { items: [], missing: [] };
-  const packs = ["abilities", "occult", "equipment"].map(key => game.packs.get(CORE + key))
+  const packs = ["abilities", "occult", "equipment"].map(key => (game.packs.get(`world.${catalogPackName(key)}`) ?? game.packs.get(`world.doomsong-core-${key}`)))
     .filter(pack => pack && pack.visible !== false);
   const indexes = await Promise.all(packs.map(pack => pack.getIndex()));
   const items = [], missing = [];

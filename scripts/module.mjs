@@ -6,10 +6,11 @@ import {
 } from "./adventure-maps.mjs";
 import { readAdventureActors, readAdventureQuest, readRelics } from "./adventure-content.mjs";
 import { ADVENTURE_MOTIVES, CORE_MOTIVES, readCreatureMotives } from "./creature-motives.mjs";
-import { readBestiary } from "./bestiary.mjs";
+import { coreBestiaryName, readBestiary } from "./bestiary.mjs";
 import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
-import { createBookTables, positionedLines, readAdventureTables, readBookRuns, readCoreTables } from "./book-tables.mjs";
+import { createBookTables, positionedLines, readAdventureTables, readBookRuns, readCoreTables, readReferenceTables } from "./book-tables.mjs";
+import { catalogPackName, createCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
 import { ensureCharacterMacro } from "./character-macro.mjs";
 import { readAdventureContents, readContents } from "./contents.mjs";
 import { createArtworkStore } from "./item-art.mjs";
@@ -23,7 +24,7 @@ import { escapeHTML } from "./pdf-text.mjs";
 import { itemData, npcActions, npcTraits } from "./current-system.mjs";
 import { ensureGMPlaguescapeScene, hasPlaguescapeMap, registerPlaguescapeImporter } from "./plaguescape.mjs";
 import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
-import { openWebPStore } from "./scene-assets.mjs";
+import { gridlessScene, openSceneAssetStore, openWebPStore, renderSceneImages } from "./scene-assets.mjs";
 
 const MODULE = "doomsong_importer";
 const BOOKS = {
@@ -39,17 +40,18 @@ const BOOKS = {
 const source = key => game.settings.get(MODULE, BOOKS[key].setting);
 const storage = () => `worlds/${game.world.id}/${MODULE}`;
 const CORE_PACKS = {
-  equipment: { label: ITEM_PACKS.equipment, type: "Item" },
-  traits: { label: "Traits", type: "Item" },
-  conditions: { label: "Conditions & Injuries", type: "Item" },
-  abilities: { label: ITEM_PACKS.abilities, type: "Item" },
-  occult: { label: ITEM_PACKS.occult, type: "Item" },
-  heresy: { label: "The Traitor Gods", type: "JournalEntry" },
-  tables: { label: "Tables", type: "RollTable" },
-  bestiary: { label: "Bestiary", type: "Actor" },
-  scenes: { label: "Scenes", type: "Scene" },
-  adventures: { label: "Adventures", type: "Adventure" },
-  journals: { label: "Doomsong Core Rulebook", type: "JournalEntry" }
+  equipment: { name: catalogPackName("equipment"), label: ITEM_PACKS.equipment, type: "Item" },
+  traits: { name: catalogPackName("traits"), label: "Traits", type: "Item" },
+  conditions: { name: catalogPackName("conditions"), label: "Conditions & Injuries", type: "Item" },
+  abilities: { name: catalogPackName("abilities"), label: ITEM_PACKS.abilities, type: "Item" },
+  occult: { name: catalogPackName("occult"), label: ITEM_PACKS.occult, type: "Item" },
+  heresy: { name: catalogPackName("heresy"), label: "The Traitor Gods", type: "JournalEntry" },
+  tables: { name: catalogPackName("tables"), label: "Tables", type: "RollTable" },
+  bestiary: { name: catalogPackName("bestiary"), label: "Bestiary", type: "Actor" },
+  scenes: { name: catalogPackName("scenes"), label: "Scenes", type: "Scene" },
+  adventures: { name: catalogPackName("adventures"), label: "Adventures", type: "Adventure" },
+  journals: { label: "Doomsong Core Rulebook", type: "JournalEntry" },
+  lifepaths: { name: "doomsong-core-tables", label: "Life Path and Occult Vow Tables", type: "RollTable" }
 };
 const ADVENTURE_PACKS = {
   adventure: { name: ADVENTURE_JOURNALS, label: BOOKS.adventure.title, type: "JournalEntry" },
@@ -138,7 +140,7 @@ async function compendiumFolder(name, data = {}) {
 
 async function placePack(pack, key) {
   const adventure = Object.hasOwn(ADVENTURE_PACKS, key);
-  const reference = key === "journals";
+  const reference = key === "journals" || key === "lifepaths";
   const folder = await compendiumFolder(
     adventure ? BOOKS.adventure.title : reference ? "Doomsong PDF References" : "Doomsong",
     { sorting: "m", color: "#3a0f0c" }
@@ -150,24 +152,68 @@ async function placePack(pack, key) {
 }
 
 async function organizeExistingCorePacks() {
-  for (const [key, { type }] of Object.entries(CORE_PACKS)) {
-    const pack = game.packs.get(`world.doomsong-core-${key}`);
+  for (const [key, { type, name = `doomsong-core-${key}` }] of Object.entries(CORE_PACKS)) {
+    const pack = game.packs.get(`world.${name}`);
     if (pack?.documentName === type) await placePack(pack, key);
+    if (!name.startsWith("doomsong-catalog-") || key === "tables") continue;
+    const previous = game.packs.get(`world.doomsong-core-${key}`);
+    if (previous?.documentName === type && previous.folder?.name === "Doomsong") {
+      await previous.setFolder(await compendiumFolder("Doomsong Previous Imports"));
+    }
   }
 }
 
 async function getPack(key) {
   await organizingCorePacks;
-  const adventure = ADVENTURE_PACKS[key];
-  const { name, label, type } = adventure ?? { name: `doomsong-core-${key}`, ...CORE_PACKS[key] };
+  const { name = `doomsong-core-${key}`, label, type } = ADVENTURE_PACKS[key] ?? CORE_PACKS[key];
+  const catalog = name.startsWith("doomsong-catalog-");
+  const playerAccess = catalog && !["Actor", "Scene", "Adventure"].includes(type);
   const pack = game.packs.get(`world.${name}`) ??
     await foundry.documents.collections.CompendiumCollection.createCompendium({
-      name, label, type, ownership: { PLAYER: "NONE" }
+      name, label, type,
+      ownership: { PLAYER: playerAccess ? "OBSERVER" : "NONE", ...(catalog ? { ASSISTANT: "OWNER" } : {}) }
     });
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
   await placePack(pack, key);
+  if (catalog) await createCatalogFolders(pack, key);
   return pack;
+}
+
+async function createHeresyJournal(pdf, book) {
+  const pack = await getPack("heresy");
+  const index = await pack.getIndex();
+  if (index.some(entry => entry.name === "The Traitor Gods")) return 0;
+  const contents = await readHeresyPages(pdf);
+  const pages = [];
+  for (const [order, { title, page }] of contents.entries()) {
+    const content = await readJournalSection(pdf, { start: page, end: page + 1 },
+      (number, label) => readerLink(book.path, number, label));
+    if (!content) throw new Error(`Could not extract ${title} on PDF page ${page}.`);
+    pages.push({
+      name: title, sort: (order + 1) * CONST.SORT_INTEGER_DENSITY, type: "text",
+      text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: formatJournalHTML(content) }
+    });
+  }
+  await pack.documentClass.create({ name: "The Traitor Gods", pages }, { pack: pack.collection });
+  return 1;
+}
+
+async function createCoreScene(pdf) {
+  const pack = await getPack("scenes");
+  const index = await pack.getIndex();
+  if (index.some(entry => entry.name === "Doomsong")) return 0;
+  const save = await openSceneAssetStore(`${storage()}/core-scene`);
+  const page = await pdf.getPage(1);
+  const base = page.getViewport({ scale: 1 });
+  const width = 2560, height = 1440;
+  const viewport = page.getViewport({ scale: width / (base.width * .36) });
+  const crop = { width, height, x: viewport.width * .54, y: viewport.height * .2 };
+  const asset = await save("welcome-cover", () => renderSceneImages(page, viewport, crop));
+  const scene = gridlessScene({ ...asset, width, height }, "Doomsong");
+  scene.levels[0].background.color = "#1e0e0b";
+  await pack.documentClass.create({ ...scene, navName: "Welcome", environment: { cycle: false } }, { pack: pack.collection });
+  return 1;
 }
 
 async function addChapterContents(journal, book, definition, chapter) {
@@ -454,7 +500,7 @@ async function createAdventureQuest(pdf, book) {
 
 async function linkFirebombReference() {
   const journals = game.packs.get("world.doomsong-core-journals");
-  const abilities = game.packs.get("world.doomsong-core-abilities");
+  const abilities = game.packs.get(`world.${CORE_PACKS.abilities.name}`);
   if (!journals || !abilities || abilities.locked) return;
   const index = await journals.getIndex({ fields: [`flags.${MODULE}.checkReferences`] });
   const entry = index.find(row => row.flags?.[MODULE]?.checkReferences);
@@ -512,12 +558,14 @@ async function createMonsters(book, creatures, artwork, key = "bestiary", baseCr
   let updatedActions = 0;
   let updatedDescriptions = 0;
   for (const creature of creatures) {
-    const { name, page, folder, stats: [toughness, footing] } = creature;
+    if (core && creature.name === "Husk") continue;
+    const { page, folder, stats: [toughness, footing] } = creature;
+    const name = core ? coreBestiaryName(creature.name) : creature.name;
     const description = creature.description?.length
       ? `<h3>Book Description</h3>${creature.description.map(text => `<p>${escapeHTML(text)}</p>`).join("")}` +
         `<p>${readerLink(book.path, creature.descriptionPage, `Description source, p. ${creature.descriptionPage - 2}`)}</p>`
       : "";
-    const id = `${page}:${name}`;
+    const id = `${page}:${creature.name}`;
     const entry = existing.get(id) ?? (core ? entries.find(row => !row.flags?.[MODULE]?.creature &&
       row.name.toLowerCase() === name.toLowerCase()) : undefined);
     const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
@@ -676,7 +724,12 @@ function importerContent(adventureAvailable) {
     ] : [
       ...Object.entries(ITEM_PACKS).map(([pack, label]) => importCheckbox("itemPack", label, { value: pack })),
       importCheckbox("bestiary", "Bestiary"),
-      importCheckbox("tables", "Life Path and occult vow tables"),
+      importCheckbox("traits", "Traits"),
+      importCheckbox("conditions", "Conditions & Injuries"),
+      importCheckbox("heresy", "The Traitor Gods"),
+      importCheckbox("tables", "Tables"),
+      importCheckbox("coreScene", "Scenes and Adventures"),
+      importCheckbox("lifepaths", "Life Path and occult vow tables"),
       importCheckbox("checks", "Check and damage reference")
     ];
     return `<section data-import-book="${key}" hidden>
@@ -732,6 +785,11 @@ function selectedImport(panel) {
     locationPins: checked("locationPins"),
     journalArtwork: checked("journalArtwork"),
     tables: checked("tables"),
+    traits: checked("traits"),
+    conditions: checked("conditions"),
+    heresy: checked("heresy"),
+    coreScene: checked("coreScene"),
+    lifepaths: checked("lifepaths"),
     checks: checked("checks"),
     questTracker: checked("questTracker"),
     adventureActors: checked("adventureActors"),
@@ -761,6 +819,12 @@ async function reviewImport(key, book, selection) {
   const targets = new Set([
     (chapters.size || selection.checks || selection.questTracker) && journals,
     selection.tables && (core ? "tables" : "adventure-tables"),
+    selection.traits && "traits",
+    selection.conditions && "conditions",
+    selection.heresy && "heresy",
+    selection.coreScene && "scenes",
+    selection.coreScene && "adventures",
+    selection.lifepaths && "lifepaths",
     selection.bestiary && "bestiary",
     selection.locationScenes && "adventure-scenes",
     selection.adventureActors && "adventure-actors",
@@ -811,7 +875,7 @@ async function importSelected(app, retry = null) {
   const serverPath = retry ? undefined : panel.querySelector('[name="serverPDF"]')?.value.trim();
   const selection = retry?.selection ?? selectedImport(panel);
   const { chapters, itemPacks, bestiary, includeArtwork, locationScenes, locationPins, journalArtwork,
-    tables, checks, questTracker, adventureActors, adventureItems } = selection;
+    tables, traits, conditions, heresy, coreScene, lifepaths, checks, questTracker, adventureActors, adventureItems } = selection;
   const selected = new Set(chapters);
   const artChapters = journalArtwork ? new Set(chapters) : new Set();
   if (needsPDF && !file && !serverPath) {
@@ -819,7 +883,7 @@ async function importSelected(app, retry = null) {
     return;
   }
   if (!needsPDF && !file && !selected.size && !itemPacks.length && !bestiary && !locationScenes && !locationPins &&
-      !tables && !checks && !questTracker && !adventureActors && !adventureItems.length) {
+      !tables && !traits && !conditions && !heresy && !coreScene && !lifepaths && !checks && !questTracker && !adventureActors && !adventureItems.length) {
     status.textContent = "Select at least one chapter or compendium.";
     return;
   }
@@ -892,11 +956,33 @@ async function importSelected(app, retry = null) {
       if (tables) await runPhase("Roll tables", async () => {
         if (key === "adventure" && !locations) throw new Error("Adventure map references are unavailable.");
         const pack = await getPack(key === "core" ? "tables" : "adventure-tables");
-        const parsed = key === "core" ? await readCoreTables(pdf, progress)
+        const parsed = key === "core" ? await readReferenceTables(pdf)
           : await readAdventureTables(pdf, sceneLocations, progress);
         importedTables = await createBookTables(pack, parsed, MODULE, key, bookReference, progress, { pageCount: pdf.numPages });
         counts.push(`${importedTables.added} roll tables`);
-        if (key === "core") await ensureCharacterMacro();
+
+      });
+      if (lifepaths) await runPhase("Life Path and occult vow tables", async () => {
+        const parsed = await readCoreTables(pdf, progress);
+        const imported = await createBookTables(await getPack("lifepaths"), parsed, MODULE, key, bookReference,
+          progress, { pageCount: pdf.numPages });
+        counts.push(`${imported.added} roll tables`);
+        await ensureCharacterMacro();
+      });
+      if (traits) await runPhase(CORE_PACKS.traits.label, async () => {
+        const { added } = await createItems(book, "traits", await readTraits(pdf));
+        counts.push(`${added} traits`);
+      });
+      if (conditions) await runPhase(CORE_PACKS.conditions.label, async () => {
+        const { added } = await createItems(book, "conditions", await readConditions(pdf));
+        counts.push(`${added} conditions and injuries`);
+      });
+      if (heresy) await runPhase(CORE_PACKS.heresy.label, async () => {
+        counts.push(`${await createHeresyJournal(pdf, book)} journals`);
+      });
+      if (coreScene) await runPhase("Scenes and Adventures", async () => {
+        counts.push(`${await createCoreScene(pdf)} scenes`);
+        await getPack("adventures");
       });
       if (checks) await runPhase("Check reference", async () => {
         counts.push(`${await createCheckReferences(pdf, book)} check reference journals`);
@@ -923,11 +1009,15 @@ async function importSelected(app, retry = null) {
         });
       }
       const journalPack = game.packs.get(`world.${key === "core" ? "doomsong-core-journals" : ADVENTURE_JOURNALS}`);
-      if (journalPack && (selected.size || tables || locationScenes)) await runPhase("Journal links", async () => {
+      if (journalPack && (selected.size || tables || lifepaths || locationScenes)) await runPhase("Journal links", async () => {
         if (journalPack.locked) throw new Error("Unlock the journal compendium before refreshing links.");
-        const tablePack = game.packs.get(`world.${key === "core" ? "doomsong-core-tables" : ADVENTURE_PACKS["adventure-tables"].name}`);
         if (importedTables) links.push(...importedTables.links);
-        else if (tablePack) {
+        const tablePacks = key === "core" ? [CORE_PACKS.tables.name, CORE_PACKS.lifepaths.name]
+          : [ADVENTURE_PACKS["adventure-tables"].name];
+        for (const name of tablePacks) {
+          if (importedTables && name !== CORE_PACKS.lifepaths.name) continue;
+          const tablePack = game.packs.get(`world.${name}`);
+          if (!tablePack) continue;
           const existing = await tablePack.getIndex({ fields: [`flags.${MODULE}.pdfTable`, `flags.${MODULE}.sourcePage`] });
           for (const entry of existing.values()) {
             const flags = entry.flags?.[MODULE];
@@ -979,7 +1069,7 @@ async function importSelected(app, retry = null) {
     });
     if (failures.size) {
       // Rebuild cross-references after a retried content phase succeeds.
-      if (failures.has("Chapter journals") || failures.has("Roll tables") || failures.has("Location scenes")) {
+      if (failures.has("Chapter journals") || failures.has("Roll tables") || failures.has("Life Path and occult vow tables") || failures.has("Location scenes")) {
         failures.add("Journal links");
       }
       if (locationPins && failures.has("Adventure map references")) failures.add("Chapter journals");

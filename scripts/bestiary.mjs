@@ -6,6 +6,7 @@ export const BESTIARY = "Doomsong Bestiary";
 // Read the action text from the PDF and use this edition's printed Act order.
 const six = "123456";
 const blocks = {
+  221: [["Laceworker", six]],
   224: [["Militia", six]],
   225: [["Archer", six], ["Assassin", six]],
   226: [["Rider", six], ["Brute", six]],
@@ -107,8 +108,11 @@ function statsFor(runs, heading, name) {
 }
 
 function creatureFolder(page) {
+  if (page === 221) return "Laceworkers";
   if (page <= 227) return "Humans";
-  if (page <= 231) return "Beasts & Familiars";
+  if (page === 230 || page === 231) return "Beasts & Familiars";
+  if (page === 239) return "Fennig";
+  if (page === 243 || page === 259) return "Lesser Sublimes";
   if (page >= 245 && page <= 249) return "Laceworkers";
   if (page === 251) return "Mannekins";
   if (page >= 263 && page <= 267) return "Opiri";
@@ -118,7 +122,8 @@ function creatureFolder(page) {
 }
 
 function fullBlocks(runs, page) {
-  const actions = statements(runs.filter(run => run.height < 7.25 && run.y > 40), run => run.font === runs[0].font);
+  const actions = statements(runs.filter(run => run.height < 7.25 && run.y > 40 &&
+    (page !== 221 || run.x < 235)), run => run.font === runs[0].font);
   // Text drawing order differs from the on-page layout on some spreads.
   let offset = 0;
   const actors = blocks[page].map(([name, acts, inherits]) => {
@@ -201,6 +206,15 @@ function tableActors(runs, page) {
       ...(act ? {} : { note: bodyText(text) })
     };
   });
+}
+
+export function coreBestiaryName(name) {
+  return {
+    Laceworker: "Laceworker (Familiar)",
+    "Laceworker Hatchling Swarm": "Hatchling Swarm",
+    "Lesser Sublime of Oblivion (—)": "Lesser Sublime of Oblivion",
+    "Opiri-Runt": "Opiri-runt"
+  }[name] ?? name;
 }
 
 export async function readBestiary(pdf) {
