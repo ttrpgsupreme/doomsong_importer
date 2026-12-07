@@ -13,6 +13,8 @@ A Foundry VTT v14+ importer for the `doomsong-rpg` system. It builds the Doomson
 3. Under **Source PDFs**, select both books and click **Import Doomsong**. For a core PDF already on the server, expand **Use a PDF from Foundry storage** in the core rulebook row. The importer validates the books by their bookmarks and reads their published layouts.
 4. Open **Compendium Packs → Doomsong**. Run the import again to restore missing entries. The importer preserves existing documents and their links.
 
+For PDFs with missing or altered bookmarks, enable **Skip PDF bookmark checks** before importing. The importer still relies on the books’ printed layouts, including the adventure map pages.
+
 The core PDF is stored in the world or read from the server path you select. Anyone with its Foundry file URL can open it. The adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Source links open the relevant page in Foundry’s floating PDF reader. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
 
 ## Compendium layout
@@ -46,7 +48,7 @@ Select the calendar PDF in the **Calendar of Painyme** row and click **Load Cale
 
 ### Track the Plague Totems
 
-Run **Import Doomsong** or **Prepare Plaguescape Map** with *Lord Have Mercy Upon Us* to add **The Plague Totems** to the GM’s date bar. The tracker reads the seven totems, cleansing rituals, prophecies, and consequences from the adventure PDF. Doomsong tracks who holds each totem and puts the finale on the calendar after all seven are cleansed. Rerunning the importer preserves the world’s tracker progress.
+Run **Import Doomsong** or **Prepare Plaguescape Map** with *Lord Have Mercy Upon Us* to add **The Plague Totems** to the GM’s date bar. The importer reads the seven totems, cleansing rituals, prophecies, and consequences from the adventure PDF and crops the seven illustrations from the totem chart. Doomsong tracks who holds each totem and puts the finale on the calendar after all seven are cleansed. Rerunning the importer adds missing images and preserves the world’s tracker progress.
 
 Use the full import to populate the abilities awarded on first touch and to update the Father Plague entry in the Bestiary compendium. The system uses the tracker to select the appropriate actions and dice for that entry.
 

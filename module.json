@@ -2,7 +2,7 @@
   "id": "doomsong_importer",
   "title": "Doomsong Importer",
   "description": "Build the Doomsong compendiums from your core rulebook and Lord Have Mercy Upon Us PDFs.",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "compatibility": {
     "minimum": "14",
     "verified": "14"
@@ -15,5 +15,5 @@
   "url": "https://github.com/ttrpgsupreme/doomsong_importer",
   "readme": "https://github.com/ttrpgsupreme/doomsong_importer#readme",
   "manifest": "https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json",
-  "download": "https://github.com/ttrpgsupreme/doomsong_importer/releases/download/v0.7.7/doomsong_importer-0.7.7.zip"
+  "download": "https://github.com/ttrpgsupreme/doomsong_importer/releases/download/v0.7.8/doomsong_importer-0.7.8.zip"
 }

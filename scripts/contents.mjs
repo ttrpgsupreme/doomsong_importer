@@ -1,4 +1,5 @@
 import { cleanText, joinRuns, textRuns } from "./pdf-text.mjs";
+import { campaignRegions } from "./campaign-adventure-layout.mjs";
 
 const chapters = [
   "Getting Started", "Running a Game", "Guilds & Characters", "Rules", "Heresy",
@@ -39,7 +40,7 @@ async function readBookmark(pdf, entry, { optional = false } = {}) {
 export async function readContents(pdf) {
   const outline = await pdf.getOutline() ?? [];
   const core = chapterBookmarks(outline, chapters);
-  if (!core) throw new Error("Could not find the Doomsong core rulebook chapter bookmarks. Choose a PDF with the book’s bookmarks intact.");
+  if (!core) throw new Error("Could not find the Doomsong core rulebook chapter bookmarks. Enable Skip PDF bookmark checks to try this file.");
 
   const result = [{ title: "Front Matter", page: 1, sections: [{ title: "Contents", page: 6, sections: [] }] }];
   for (const entry of core) result.push(await readBookmark(pdf, entry));
@@ -79,11 +80,20 @@ async function adventureLocations(pdf, start, end) {
   return locations;
 }
 
+export async function readUnbookmarkedAdventureLocations(pdf) {
+  const regions = [];
+  for (const [title, start, end] of campaignRegions) {
+    if (title === "The Bultchways" || title === "The Leech Market") continue;
+    regions.push({ title, page: start, sections: await adventureLocations(pdf, start, Math.min(end, pdf.numPages + 1)) });
+  }
+  return regions;
+}
+
 export async function readAdventureContents(pdf) {
   const outline = await pdf.getOutline() ?? [];
   const chapterNames = ["Introduction", "The Plaguescape", "Important Characters", "Denizens", "Profane Relics"];
   const book = chapterBookmarks(outline, chapterNames);
-  if (!book) throw new Error("Could not find the Lord Have Mercy Upon Us chapter bookmarks. Choose a PDF with the book’s bookmarks intact.");
+  if (!book) throw new Error("Could not find the Lord Have Mercy Upon Us chapter bookmarks. Enable Skip PDF bookmark checks to try this file.");
 
   const contents = [{ title: "Front Matter", page: 1, sections: [{ title: "Contents", page: 10, sections: [] }] }];
   for (const bookmark of book) {

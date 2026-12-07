@@ -115,6 +115,13 @@
   line-height: 1.4;
 }
 
+.doomsong-import-checkbox {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  cursor: pointer;
+}
+
 .doomsong-import-controls {
   display: flex;
   flex-wrap: wrap;

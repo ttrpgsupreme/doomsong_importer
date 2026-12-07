@@ -9,7 +9,7 @@ import { catalogBannerSetting, prepareCatalogBanners, renderCatalogBanners } fro
 import {
   campaignSource, readCampaignBestiary, readCampaignConditions, readCampaignEquipment, readCampaignMagic, readCampaignTables
 } from "./campaign-catalog.mjs";
-import { readAdventureContents, readContents } from "./contents.mjs";
+import { readAdventureContents, readContents, readUnbookmarkedAdventureLocations } from "./contents.mjs";
 import { catalogPackName, hasCatalogFolderOrder, organizeCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
 import { readCreatureMotives, CORE_MOTIVES, ADVENTURE_MOTIVES } from "./creature-motives.mjs";
 import { createArtworkStore } from "./item-art.mjs";
@@ -64,16 +64,16 @@ async function openBook(key, page = 1) {
   });
 }
 
-function readBook(key, options) {
+function readBook(key, options, skipBookmarks) {
   return withPDF(options, async pdf => ({
-    contents: await BOOKS[key].read(pdf),
+    ...(skipBookmarks ? { skipBookmarks } : { contents: await BOOKS[key].read(pdf) }),
     pageCount: pdf.numPages
   }));
 }
 
-async function uploadBook(key, file) {
+async function uploadBook(key, file, skipBookmarks) {
   const definition = BOOKS[key];
-  const book = await readBook(key, { data: new Uint8Array(await file.arrayBuffer()) });
+  const book = await readBook(key, { data: new Uint8Array(await file.arrayBuffer()) }, skipBookmarks);
   if (key === "adventure") {
     await savePrivateAdventure(file);
     await game.settings.set(MODULE, definition.setting, { ...book, path: LOCAL_ADVENTURE });
@@ -95,11 +95,11 @@ async function uploadBook(key, file) {
   await game.settings.set(MODULE, definition.setting, { ...book, path: uploaded.path });
 }
 
-async function useServerBook(key, path) {
+async function useServerBook(key, path, skipBookmarks) {
   const definition = BOOKS[key];
   const url = pdfURL(path);
   if (!/\.pdf$/i.test(url.pathname)) throw new Error("Select a PDF from Foundry’s data storage.");
-  const book = await readBook(key, { url: url.href });
+  const book = await readBook(key, { url: url.href }, skipBookmarks);
   await game.settings.set(MODULE, definition.setting, { ...book, path });
 }
 
@@ -389,15 +389,19 @@ async function readCatalog(corePDF, adventurePDF, pdfjs) {
   };
 }
 
-async function prepareCampaignMap(pack, pdf, book, status) {
-  const contents = book.contents?.length ? book.contents : await readAdventureContents(pdf);
+async function prepareCampaignMap(pack, pdf, book, status, skipBookmarks) {
+  const contents = skipBookmarks || book.skipBookmarks
+    ? await readUnbookmarkedAdventureLocations(pdf)
+    : book.contents?.length ? book.contents : await readAdventureContents(pdf);
   return createCampaignAdventure(pack, pdf, contents, `${storage()}/campaign-adventure`,
     (page, title) => readerLink(book.path, page, title), await journalContent(pdf, book, 48),
     text => { status.textContent = text; });
 }
 
 async function prepareCampaignCalendar(pdf) {
-  const [schedule, tracker] = await Promise.allSettled([importCampaignSchedule(pdf), importPlagueTotems(pdf)]);
+  const [schedule, tracker] = await Promise.allSettled([
+    importCampaignSchedule(pdf), importPlagueTotems(pdf, `${storage()}/plague-totem-art`)
+  ]);
   const messages = [];
   if (schedule.status === "rejected") {
     console.warn(MODULE, schedule.reason);
@@ -406,8 +410,11 @@ async function prepareCampaignCalendar(pdf) {
   if (tracker.status === "rejected") {
     console.warn(MODULE, tracker.reason);
     messages.push(`Could not load the Plague Totems tracker. ${tracker.reason.message}`);
-  } else if (tracker.value) {
+  } else if (tracker.value.ready) {
     messages.push("Plague Totems ready on the GM’s date bar.");
+    if (tracker.value.missingArtwork.length) {
+      messages.push(`Could not save artwork for ${tracker.value.missingArtwork.join(", ")}. Rerun the import to retry.`);
+    }
   }
   return messages;
 }
@@ -421,7 +428,7 @@ async function importCatalogArt(pdfs, keys) {
   }
 }
 
-async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
+async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks) {
   const core = source("core"), adventure = source("adventure");
   status.textContent = "Reading both books…";
   const data = await readCatalog(corePDF, adventurePDF, pdfjs);
@@ -459,7 +466,7 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status) {
     } else if (key === "scenes") {
       added = await createCoreScene(pack, corePDF);
     } else if (key === "adventures") {
-      const prepared = await prepareCampaignMap(pack, adventurePDF, adventure, status);
+      const prepared = await prepareCampaignMap(pack, adventurePDF, adventure, status, skipBookmarks);
       results.push(`${definition.label} · ${prepared.adventures} added, ${prepared.maps} location maps added`);
       continue;
     }
@@ -527,7 +534,13 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       title: "Calendar of Painyme", saved: "Loaded in this world",
       hint: "Optional. Adds readings and weather to the system calendar.",
       action: '<button type="button" data-action="calendar" disabled>Load Calendar Data</button>'
-    })}</div>`;
+    })}
+    <div class="doomsong-import-source">
+      <label class="doomsong-import-checkbox">
+        <input type="checkbox" name="skipBookmarks" aria-describedby="doomsong-import-bookmark-hint"> Skip PDF bookmark checks
+      </label>
+      <p class="doomsong-import-hint" id="doomsong-import-bookmark-hint">Try the rulebook and adventure import using their printed layouts.</p>
+    </div></div>`;
     this.element.querySelector(".form-footer").insertAdjacentHTML("afterbegin",
       '<p class="doomsong-import-status" role="status"></p>');
     const { core, adventure, server, calendar } = this.inputs();
@@ -616,6 +629,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     const inputs = this.inputs();
     if (mapOnly ? !this.hasAdventureSource(inputs.adventure) : !this.canImport(inputs)) return;
     const { core, adventure, server } = inputs;
+    const skipBookmarks = this.element.querySelector('[name="skipBookmarks"]').checked;
     const adventureFile = adventure.files[0];
     importing = true;
     this.updateControls();
@@ -623,11 +637,11 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     try {
       status.textContent = mapOnly ? "Preparing the adventure PDF…" : "Preparing the two source PDFs…";
       if (!mapOnly) {
-        if (server.value.trim()) await useServerBook("core", server.value.trim());
-        else if (core.files[0]) await uploadBook("core", core.files[0]);
+        if (server.value.trim()) await useServerBook("core", server.value.trim(), skipBookmarks);
+        else if (core.files[0]) await uploadBook("core", core.files[0], skipBookmarks);
       }
       if (adventureFile) {
-        await uploadBook("adventure", adventureFile);
+        await uploadBook("adventure", adventureFile, skipBookmarks);
         this.adventureAvailable = true;
       }
       const adventureURL = await privateAdventureURL();
@@ -636,7 +650,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         const pack = await getPack("adventures");
         const messages = [];
         const missingArt = await withPDF({ url: adventureURL }, async pdf => {
-          await prepareCampaignMap(pack, pdf, source("adventure"), status);
+          await prepareCampaignMap(pack, pdf, source("adventure"), status, skipBookmarks);
           messages.push(...await prepareCampaignCalendar(pdf));
           return importCatalogArt({ adventure: pdf }, ["adventures"]);
         });
@@ -651,7 +665,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       const coreURL = pdfURL(source("core").path).href;
       const summary = await withPDF({ url: coreURL }, corePDF =>
         withPDF({ url: adventureURL, isOffscreenCanvasSupported: false, isImageDecoderSupported: false },
-          (adventurePDF, pdfjs) => writeCatalog(corePDF, adventurePDF, pdfjs, status)));
+          (adventurePDF, pdfjs) => writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks)));
       core.value = "";
       adventure.value = "";
       server.value = "";

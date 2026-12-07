@@ -1,4 +1,5 @@
 import { positionedLines, positionedText, readBookRuns } from "./book-tables.mjs";
+import { createPDFArtworkStore } from "./pdf-artwork.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 
 const MODULE = "doomsong_importer";
@@ -6,6 +7,18 @@ const SETTING = "plagueTotemDefinition";
 export const PLAGUE_TOTEMS = "plague-totems";
 const extensionId = "doomsong-pdf-totems";
 const totemIds = ["meal", "blood", "doll", "teeth", "tongue", "hand", "vow"];
+const fallbackArt = "icons/svg/item-bag.svg";
+// The seven illustrations run down the gutter of the first totem chart.
+// Bounds measured on the 938.268 × 680.315 PDF spread, from the top left.
+const totemArt = {
+  meal: [230, 422, 151, 511, 216],
+  blood: [230, 445, 222, 475, 283],
+  doll: [230, 422, 296, 502, 360],
+  teeth: [230, 430, 359, 495, 415],
+  tongue: [230, 430, 415, 498, 493],
+  hand: [230, 425, 499, 502, 551],
+  vow: [230, 421, 541, 506, 624]
+};
 const consequenceColumns = [
   { id: "retribution", label: "Retribution", icon: "fa-solid fa-fire", left: 54, right: 148 },
   { id: "plaguescape", label: "Plaguescape", icon: "fa-solid fa-mountain-sun", left: 148, right: 243 },
@@ -121,7 +134,11 @@ export async function readPlagueTotems(pdf) {
 function registerExtension(definition) {
   const extensions = globalThis.doomsong?.extensions;
   if (!extensions || !definition?.entries?.length) return;
-  const trackers = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify({ trackers: [definition] }))}`;
+  const entries = definition.entries.map(entry => {
+    const img = entry.img || fallbackArt;
+    return { ...entry, img: /^https?:\/\//i.test(img) ? img : foundry.utils.getRoute(img) };
+  });
+  const trackers = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify({ trackers: [{ ...definition, entries }] }))}`;
   if (extensions.get(extensionId)?.trackers !== trackers) {
     extensions.register({ id: extensionId, title: definition.title, module: MODULE, trackers });
   }
@@ -136,6 +153,12 @@ export function registerPlagueTotems() {
       reloading = reloading.catch(() => {}).then(async () => {
         await doomsong.trackers.loadTrackers();
         doomsong.apps?.TimeBand?.refresh();
+        const app = foundry.applications.instances?.get(`ds-tracker-${PLAGUE_TOTEMS}`);
+        const tracker = doomsong.trackers.get(PLAGUE_TOTEMS);
+        if (app?.rendered && tracker) {
+          app.tracker = tracker;
+          await app.render();
+        }
       });
       reloading.catch(error => console.error(MODULE, error));
     }
@@ -143,12 +166,23 @@ export function registerPlagueTotems() {
   Hooks.once("setup", () => registerExtension(game.settings.get(MODULE, SETTING)));
 }
 
-export async function importPlagueTotems(pdf) {
-  if (!globalThis.doomsong?.trackers?.loadTrackers || !doomsong.extensions) return false;
+export async function importPlagueTotems(pdf, directory) {
+  const missingArtwork = [];
+  if (!globalThis.doomsong?.trackers?.loadTrackers || !doomsong.extensions) return { ready: false, missingArtwork };
   const definition = await readPlagueTotems(pdf);
+  const artwork = createPDFArtworkStore(pdf, directory, totemArt, { width: 938.268, height: 680.315, size: 256 });
+  // Keep the renders sequential because each crop uses the same PDF page.
+  for (const entry of definition.entries) {
+    try {
+      entry.img = await artwork(entry.id);
+    } catch (error) {
+      console.warn(MODULE, `Could not save the artwork for ${entry.name}.`, error);
+      missingArtwork.push(entry.name);
+    }
+  }
   if (JSON.stringify(game.settings.get(MODULE, SETTING)) !== JSON.stringify(definition)) {
     await game.settings.set(MODULE, SETTING, definition);
   }
   await reloading;
-  return Boolean(doomsong.trackers.get(PLAGUE_TOTEMS));
+  return { ready: Boolean(doomsong.trackers.get(PLAGUE_TOTEMS)), missingArtwork };
 }
