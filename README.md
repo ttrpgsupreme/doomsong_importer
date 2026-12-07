@@ -8,7 +8,7 @@ A Foundry VTT v14+ module for the new `doomsong-rpg` system. It imports content 
 
 ## Install
 
-For this branch, place the checked-out importer in your Foundry user data directory as `Data/modules/doomsong_importer` and enable it in a `doomsong-rpg` world.
+In Foundry Setup, open **Add-on Modules → Install Module** and paste the [release manifest](https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json) into **Manifest URL**. Then enable the importer under **Manage Modules** in a `doomsong-rpg` world.
 
 Before a book import, the review shows which packs will be created or checked for updates, how many selected chapter journals already exist, and any locked packs or missing dependencies detected. After an import, the results list each phase. Use **Retry failed selections** in the same importer window after correcting an error. The retry uses the original selections and reruns failed phases plus any affected cross-references.
 

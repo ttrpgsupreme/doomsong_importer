@@ -22,7 +22,7 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           for file in scripts/*.mjs; do node --check "$file"; done
           archive="doomsong_importer-$version.zip"
-          zip -r "$archive" module.json README.md scripts styles templates
+          zip -r "$archive" module.json README.md scripts styles
           unzip -t "$archive"
           echo "MODULE_ARCHIVE=$archive" >> "$GITHUB_ENV"
       - name: Publish the manifest and ZIP
