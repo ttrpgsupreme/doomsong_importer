@@ -71,6 +71,8 @@ function textGroups(lines, gap) {
   return groups;
 }
 
+export { extract as readPositionedTables };
+
 function extract(runs, layout) {
   const { marker: [left, right], body: [start, end], top = 640, bottom = 45, first = 1, last = 6,
     font = 9, bodyFont = 7.7, gap = 10.6 } = layout;

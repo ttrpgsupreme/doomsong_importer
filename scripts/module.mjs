@@ -13,6 +13,7 @@ import { readAdventureContents, readContents, readUnbookmarkedAdventureLocations
 import { catalogPackName, hasCatalogFolderOrder, organizeCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
 import { readCreatureMotives, CORE_MOTIVES, ADVENTURE_MOTIVES } from "./creature-motives.mjs";
 import { createArtworkStore } from "./item-art.mjs";
+import { importNativeLifePaths, registerNativeLifePaths } from "./native-life-paths.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
 import { formatJournalHTML } from "./journal-format.mjs";
 import { readJournalSection } from "./journal-text.mjs";
@@ -477,6 +478,20 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks)
   const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF });
   if (missingArt.length) results.push(`Artwork could not be saved for ${missingArt.join(", ")}. Rerun the import to retry.`);
   results.push(...await prepareCampaignCalendar(adventurePDF));
+  status.textContent = "Preparing Life Paths for the character sheet…";
+  try {
+    const items = [...Object.values(data.coreItems).flat(), ...Object.values(data.adventureItems).flat()];
+    const paths = await importNativeLifePaths(corePDF, adventurePDF, items, `${storage()}/life-path-art`,
+      text => { status.textContent = text; });
+    if (paths) results.push(`Life Paths · ${paths.core} core and ${paths.campaign} campaign paths ready, ${paths.illustrated} illustrated.`);
+    if (paths && !paths.campaign) results.push("Could not read the adventure’s Life Path branches.");
+    if (paths?.missingArt.length) {
+      results.push(`Could not save artwork for ${paths.missingArt.join(", ")}. Rerun the import to retry.`);
+    }
+  } catch (error) {
+    console.warn(MODULE, error);
+    results.push(`Could not prepare Life Paths. ${error.message}`);
+  }
   return results.join("\n");
 }
 
@@ -693,6 +708,7 @@ Hooks.once("init", () => {
   Hooks.on("renderCompendiumDirectory", (_app, element) => renderCatalogBanners(MODULE, element));
   registerBookSharing(MODULE, openBook);
   registerCalendarContent();
+  registerNativeLifePaths();
   registerPlagueTotems();
   game.settings.registerMenu(MODULE, "importer", {
     name: "Doomsong Import", label: "Open Importer",

@@ -1,15 +1,15 @@
 async function renderArtwork(pdf, rectangle, reference) {
   const [number, left, top, right, bottom] = rectangle;
-  const { width: referenceWidth, height: referenceHeight, size } = reference;
+  const { width: referenceWidth, height: referenceHeight, size, square = true } = reference;
   const page = await pdf.getPage(number);
   const unscaled = page.getViewport({ scale: 1 });
-  const scale = size * 0.875 / Math.max(
+  const scale = size * (square ? 0.875 : 1) / Math.max(
     (right - left) * unscaled.width / referenceWidth,
     (bottom - top) * unscaled.height / referenceHeight
   );
   const viewport = page.getViewport({ scale });
   const crop = document.createElement("canvas");
-  const icon = document.createElement("canvas");
+  const icon = square ? document.createElement("canvas") : crop;
   try {
     crop.width = Math.ceil((right - left) * viewport.width / referenceWidth);
     crop.height = Math.ceil((bottom - top) * viewport.height / referenceHeight);
@@ -19,11 +19,13 @@ async function renderArtwork(pdf, rectangle, reference) {
       viewport,
       transform: [1, 0, 0, 1, -left * viewport.width / referenceWidth, -top * viewport.height / referenceHeight]
     }).promise;
-    icon.width = icon.height = size;
-    const context = icon.getContext("2d");
-    context.fillStyle = "white";
-    context.fillRect(0, 0, size, size);
-    context.drawImage(crop, (size - crop.width) / 2, (size - crop.height) / 2);
+    if (square) {
+      icon.width = icon.height = size;
+      const context = icon.getContext("2d");
+      context.fillStyle = "white";
+      context.fillRect(0, 0, size, size);
+      context.drawImage(crop, (size - crop.width) / 2, (size - crop.height) / 2);
+    }
     return await new Promise((resolve, reject) => icon.toBlob(
       blob => blob ? resolve(blob) : reject(new Error("Could not encode the PDF artwork.")), "image/png"
     ));

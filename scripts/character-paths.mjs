@@ -27,7 +27,10 @@ function pathOptions(runs) {
     const text = positionedLines(before).map(line => line.text).join(" ");
     const page = leader.text.match(/(\d{2})$/)?.[1] ?? nearby.find(run => run.x > leader.x && run.x < end &&
       /^\d{2}$/.test(run.text.trim()))?.text;
-    return page && text ? [{ name: text.replace(/\b([A-Z]) (?=[a-z])/g, "$1"), page: Number(page) + 2, side: start }] : [];
+    const blurb = positionedLines(runs.filter(run => run.x >= start && run.x < end &&
+      run.y < leader.y - 3 && run.y >= leader.y - 27 && run.height >= 7.7 && run.height <= 8.5))
+      .map(line => line.text).join(" ");
+    return page && text ? [{ name: text.replace(/\b([A-Z]) (?=[a-z])/g, "$1"), page: Number(page) + 2, side: start, blurb }] : [];
   });
 }
 
@@ -69,8 +72,10 @@ export async function readCharacterSources(pdf) {
   const options = new Map();
   const factions = {};
   const traits = new Map();
+  const pages = new Map();
   for (let page = 26; page <= 79; page++) {
     const runs = await readBookRuns(pdf, page);
+    pages.set(page, runs);
     const paths = pathOptions(runs);
     const pathsHeadings = runs.filter(run => run.text === "Paths" && run.height > 18);
     const siblings = tables.filter(table => table.page === page);
@@ -87,7 +92,7 @@ export async function readCharacterSources(pdf) {
   const pools = [[55, 125], [125, 196], [196, 271], [271, 348], [348, 435]].map(([left, right]) =>
     positionedLines(names.filter(run => run.x >= left && run.x < right && run.y > 280 && run.y < 567 &&
       run.height >= 6 && run.height < 8.5)).map(({ text }) => text).filter(name => /^\p{L}[\p{L} '’-]+$/u.test(name)));
-  return { tables, options, factions, pools, traits };
+  return { tables, options, factions, pools, traits, pages };
 }
 
 function referenceTargets(text, locate) {

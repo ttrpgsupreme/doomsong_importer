@@ -46,6 +46,10 @@ Run **Prepare Plaguescape Map** again to add missing scenes to an existing adven
 
 Select the calendar PDF in the **Calendar of Painyme** row and click **Load Calendar Data**. This fills the system’s built-in calendar with 16 weeks of signs and weather, 80 days of readings, and the four seasonal holy days. Importing the campaign or preparing its map also adds the Leech Market’s weekly route. Calendar data is stored in the world and uses the system’s existing widget.
 
+### Use Life Paths from the character sheet
+
+Run **Import Doomsong** to populate the system’s **Life Path** wizard for characters the GM or player owns. The importer reads the core paths and the adventure’s starting branches from the two PDFs and crops the Life Path illustrations from the core rulebook. The wizard rolls the tables, navigates between paths, and applies recognized rewards from the compendiums. Follow the imported instructions on the page for conditional or unusual effects that call for GM judgment.
+
 ### Track the Plague Totems
 
 Run **Import Doomsong** or **Prepare Plaguescape Map** with *Lord Have Mercy Upon Us* to add **The Plague Totems** to the GM’s date bar. The importer reads the seven totems, cleansing rituals, prophecies, and consequences from the adventure PDF and crops the seven illustrations from the totem chart. Doomsong tracks who holds each totem and puts the finale on the calendar after all seven are cleansed. Rerunning the importer adds missing images and preserves the world’s tracker progress.
