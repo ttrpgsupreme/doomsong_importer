@@ -75,40 +75,9 @@
   margin: .35rem 0 0;
 }
 
-.doomsong-import-books {
+.doomsong-import-sources {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
-  gap: .65rem;
-  margin-block-end: 1rem;
-}
-
-.doomsong-import-books button {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: .65rem;
-  min-block-size: 2.9rem;
-  block-size: auto;
-  padding: .55rem .7rem;
-  border: 1px solid var(--ds-ink);
-  border-radius: 2px;
-  font-family: var(--ds-f-sc);
-  font-size: 15px;
-  line-height: 1.25;
-  text-align: start;
-  box-shadow: none;
-  color: var(--ds-ink);
-  background: var(--ds-bone);
-}
-
-.doomsong-import-books button:hover:not(:disabled):not([aria-pressed="true"]) {
-  background: var(--ds-parchment-2);
-}
-
-.doomsong-import-books [aria-pressed="true"] {
-  color: var(--ds-bone);
-  background: var(--ds-blood);
-  border-color: var(--ds-blood);
+  gap: .85rem;
 }
 
 .doomsong-import-source {
@@ -190,13 +159,6 @@
   cursor: pointer;
 }
 
-.doomsong-import-count {
-  float: inline-end;
-  margin-inline-start: .6rem;
-  color: var(--ds-muted);
-  font: .9rem var(--ds-f-body);
-}
-
 .doomsong-import-server {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -208,45 +170,7 @@
   min-inline-size: 0;
 }
 
-.doomsong-importer-window .doomsong-chapters {
-  border: 1px solid var(--ds-row-dark);
-  margin-block: .75rem 0;
-  padding: .45rem .65rem .65rem;
-}
-
-.doomsong-chapters legend {
-  padding-inline: .3rem;
-  font-family: var(--ds-f-sc);
-}
-
-.doomsong-import-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
-  gap: .15rem .7rem;
-  margin-block-start: .2rem;
-}
-
-.doomsong-import-option {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  min-block-size: 1.8rem;
-  padding: .1rem .2rem;
-  line-height: 1.25;
-  cursor: pointer;
-}
-
-.doomsong-import-option:has(:disabled) {
-  color: var(--ds-muted);
-  cursor: default;
-}
-
-.doomsong-import-option:hover:not(:has(:disabled)) {
-  background: var(--ds-bone);
-}
-
-.doomsong-import-status:not(:empty),
-.doomsong-map-status:not(:empty) {
+.doomsong-import-status:not(:empty) {
   margin: 0 0 .8rem;
   padding: .55rem .75rem;
   color: var(--ds-ink);
@@ -258,12 +182,7 @@
   overflow-wrap: anywhere;
 }
 
-.doomsong-map-status:not(:empty) {
-  margin: .85rem 0 0;
-}
-
-.doomsong-import-status:empty,
-.doomsong-map-status:empty {
+.doomsong-import-status:empty {
   margin: 0;
 }
 
@@ -312,11 +231,6 @@
 
 .doomsong-importer-window .form-footer button:disabled {
   opacity: .55;
-}
-
-.doomsong-importer-window [data-toggle-chapters] {
-  inline-size: auto;
-  margin-block-end: .3rem;
 }
 
 .doomsong-importer-window :is(button, input, summary):focus-visible {

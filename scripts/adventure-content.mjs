@@ -43,7 +43,7 @@ export async function readRelics(pdf) {
 
 function closestStatPair(runs, heading, right) {
   const numbers = runs.filter(r => r.x > heading.x + 40 && r.x < right && r.height >= 13.8 && r.height < 16 &&
-    /^\d+$/.test(r.text) && r.y >= heading.y - 7 && r.y <= heading.y + 39);
+    /^\d+$/.test(r.text) && r.y >= heading.y - 16 && r.y <= heading.y + 39);
   const pairs = numbers.flatMap(top => numbers.filter(bottom => Math.abs(top.x - bottom.x) < 8 &&
     top.y - bottom.y >= 14 && top.y - bottom.y <= 25).map(bottom => [top, bottom]));
   return pairs.sort((a, b) => Math.abs(a[1].y - heading.y - 4) - Math.abs(b[1].y - heading.y - 4))[0];
@@ -81,9 +81,12 @@ export async function readAdventureActors(pdf, pdfjs) {
   const readIcons = await openAdventureActionReader(pdf, pdfjs);
   let misenmeist = [];
   for (let page = 229; page <= 327; page++) {
-    const runs = await readBookRuns(pdf, page);
-    const icons = await readIcons(page);
+    const source = await readBookRuns(pdf, page);
+    // The Lice Mother's stat block sits on the right side of a foldout.
+    const runs = page === 231 ? source.filter(run => run.x >= 478).map(run => ({ ...run, x: run.x - 478 })) : source;
+    const icons = (await readIcons(page)).map(icon => page === 231 ? { ...icon, x: icon.x - 478 } : icon);
     if (page === 294) misenmeist = adventureSharedActions(runs, icons, "misenmeist");
+    const sharedMoves = page === 277 ? adventureSharedActions(runs, icons, "friar") : undefined;
     const used = new Set();
     const titles = runs.filter(r => r.x < 460 && r.height > 19 && r.height < 21);
     const headings = [[0, 244], [244, 468]].flatMap(([left, right]) =>
@@ -115,40 +118,11 @@ export async function readAdventureActors(pdf, pdfjs) {
         const match = text.match(/\buses? (?:the )?([a-z][a-z -]{1,32}) action block\b/i);
         return match ? [match[1].trim()] : [];
       })[0]?.replace(/^friar$/i, "Friars");
-      actors.push({ name, page, folder, ...header, moves,
-        inherits: inherited ?? (page === 255 && name === "Dr Jonas Hinde" ? "Militia" : undefined),
+      actors.push({ name, page, folder, ...header, moves, sharedMoves,
+        inherits: page === 277 ? "Friar" : inherited ?? (page === 255 && name === "Dr Jonas Hinde" ? "Militia" : undefined),
         relatedPage: page === 295 ? 294 : undefined,
         stats: pair.map(r => Number(r.text)), note: "See the linked stat block for the action chart." });
     }
   }
   return actors;
-}
-
-export async function readAdventureQuest(pdf) {
-  const stages = new Map();
-  for (const number of [22, 23]) {
-    const runs = await readBookRuns(pdf, number);
-    const titles = runs.filter(run => /^i{1,3}\.[a-z]\s*~/i.test(run.text));
-    for (const title of titles) {
-      const match = title.text.match(/^(i{1,3})\.([a-z])\s*~\s*(.+)/i);
-      if (!match) continue;
-      const [, group, step, name] = match;
-      const left = title.x < 200 ? 53 : 243;
-      const right = title.x < 200 ? 236 : 443;
-      const next = Math.max(53, ...titles.filter(other => other.x >= left && other.x < right &&
-        other.y < title.y - 3).map(other => other.y));
-      const lines = positionedLines(runs.filter(run => run.x >= left && run.x < right && run.y > next + 2 &&
-        run.y < title.y - 3 && run.height < 10.3));
-      const description = [];
-      for (const line of lines) {
-        if (description.length && description.at(-1).y - line.y > 18) break;
-        description.push(line);
-      }
-      const text = cleanText(description.map(line => line.text).join(" "));
-      const key = group.toUpperCase();
-      if (!stages.has(key)) stages.set(key, []);
-      stages.get(key).push({ step: step.toUpperCase(), name, text, number });
-    }
-  }
-  return stages;
 }

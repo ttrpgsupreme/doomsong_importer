@@ -89,6 +89,7 @@ function extract(runs, layout) {
   });
 }
 
+
 const fixHeading = text => text.replace(/\b([A-Z]) +(?=[a-z])/g, "$1")
   .replace(/Of ficer/g, "Officer").replace(/Clif fs/g, "Cliffs");
 

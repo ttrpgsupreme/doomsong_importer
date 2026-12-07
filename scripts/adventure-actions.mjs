@@ -150,6 +150,10 @@ export function actorActions(runs, icons, page, heading, pair, stats) {
 }
 
 export function adventureSharedActions(runs, icons, kind) {
+  if (kind === "friar") {
+    const column = icons.filter(icon => icon.x > 55 && icon.x < 89);
+    return column.length ? actionRows(runs, column, 84, 232, 446, 49) : [];
+  }
   const lair = kind === "orphanage";
   const own = icons.filter(icon => icon.x > 260 && icon.x < 274);
   if (own.length !== 6) return [];

@@ -17,21 +17,24 @@ const conditionColumns = [[136, 57, 476, 9], [136, 247, 307, 6], [137, 57, 580, 
 export const catalogPackName = key => `doomsong-catalog-${key}`;
 
 const catalogFolders = {
-  equipment: ["Weapons", "Armour", "Trade", "Consumables", "Profane Relics"],
+  equipment: ["Weapons", "Armour", "Trade", "Consumables", "Profane Relics", "Lord Have Mercy Upon Us", "Warding Items"],
   traits: ["Origins", "Body", "Mind & Manner", "Skills & Trades", "Heresy"],
-  conditions: ["Conditions", "Injuries", "Permanent Injuries"],
+  conditions: ["Conditions", "Injuries", "Permanent Injuries", "Diseases"],
+  abilities: ["Lord Have Mercy Upon Us"],
   occult: ["The Wycce", "The Sublime Chance", "The Sublime Feast", "The Sublime Frenzy", "The Dread Honour",
     "The Dread Hope", "The Sublime Justice", "The Sublime Oblivion", "The Dread Panic", "The Sublime Perception",
-    "The Dread Rot", "The Dread Toil", "The Dread Voracity"],
-  tables: ["Advancement", "Discovery Tables", "Combat Training Tables", "Empowerment"],
+    "The Dread Rot", "The Dread Toil", "The Dread Voracity", "The Lamentide Pestilence", "Lesser Sublimes"],
+  tables: ["Advancement", "Discovery Tables", "Combat Training Tables", "Empowerment", "Lord Have Mercy Upon Us",
+    "Diseases", "Plaguescape Encounters"],
   bestiary: ["Humans", "Creatures", "Fennig", "Laceworkers", "Mannekins", "Opiri", "Unquiet Dead", "Ylfe",
-    "Lesser Sublimes", "Beasts & Familiars"]
+    "Lesser Sublimes", "Beasts & Familiars", "Important Characters", "Denizens of the Plaguescape", "Creatures of the Plaguescape"],
+  adventures: ["Lord Have Mercy Upon Us"]
 };
 
 export async function createCatalogFolders(pack, key) {
   const existing = new Set(pack.folders.map(folder => folder.name));
   const type = pack.documentName;
-  const sorting = key === "traits" ? "a" : "m";
+  const sorting = key === "traits" || key === "abilities" ? "a" : "m";
   const missing = (catalogFolders[key] ?? []).flatMap((name, index) => existing.has(name) ? [] :
     [{ name, type, sorting, sort: (index + 1) * CONST.SORT_INTEGER_DENSITY }]);
   if (missing.length) await foundry.documents.Folder.createDocuments(missing, { pack: pack.collection });

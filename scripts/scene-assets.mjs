@@ -24,19 +24,13 @@ function encodeWebP(canvas) {
   }, "image/webp", 0.94));
 }
 
-export async function renderSceneImages(page, viewport, geometry = {}) {
-  const { width = Math.round(viewport.width), height = Math.round(viewport.height), x = 0, y = 0 } = geometry;
+async function encodeScene(width, height, render) {
   const canvas = document.createElement("canvas");
   const thumbnail = document.createElement("canvas");
   try {
     canvas.width = width;
     canvas.height = height;
-    await page.render({
-      canvas,
-      canvasContext: canvas.getContext("2d"),
-      viewport,
-      transform: [1, 0, 0, 1, -x, -y]
-    }).promise;
+    await render(canvas);
     const thumbnailScale = 480 / Math.max(width, height);
     thumbnail.width = Math.round(width * thumbnailScale);
     thumbnail.height = Math.round(height * thumbnailScale);
@@ -45,8 +39,41 @@ export async function renderSceneImages(page, viewport, geometry = {}) {
     return { image, thumb, width, height };
   } finally {
     canvas.width = canvas.height = thumbnail.width = thumbnail.height = 0;
+  }
+}
+
+export async function renderSceneImages(page, viewport, geometry = {}) {
+  const { width = Math.round(viewport.width), height = Math.round(viewport.height), x = 0, y = 0 } = geometry;
+  try {
+    return await encodeScene(width, height, canvas => page.render({
+      canvas, canvasContext: canvas.getContext("2d"), viewport, transform: [1, 0, 0, 1, -x, -y]
+    }).promise);
+  } finally {
     page.cleanup();
   }
+}
+
+export async function renderSceneSpread(pdf, start, width, height) {
+  return encodeScene(width, height, async canvas => {
+    const sheet = document.createElement("canvas");
+    try {
+      sheet.width = Math.floor(width / 2);
+      sheet.height = height;
+      for (const offset of [0, 1]) {
+        const page = await pdf.getPage(start + offset);
+        try {
+          const viewport = page.getViewport({ scale: 1 });
+          await page.render({ canvas: sheet, canvasContext: sheet.getContext("2d"), viewport,
+            transform: [sheet.width / viewport.width, 0, 0, height / viewport.height, 0, 0] }).promise;
+          canvas.getContext("2d").drawImage(sheet, offset * sheet.width, 0, offset ? width - sheet.width : sheet.width, height);
+        } finally {
+          page.cleanup();
+        }
+      }
+    } finally {
+      sheet.width = sheet.height = 0;
+    }
+  });
 }
 
 export async function openWebPStore(directory) {
