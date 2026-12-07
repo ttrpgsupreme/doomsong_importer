@@ -76,18 +76,26 @@ export function registerPlaguescapeImporter(moduleId, storage) {
     constructor(options = {}) {
       const hasMap = Boolean(game.settings.get(moduleId, SETTING)?.src);
       const content = document.createElement("div");
-      content.innerHTML = `${hasMap ? "<p>The map is already stored in this world.</p>" :
-        '<label for="doomsong-plaguescape-file">Map of the Plaguescape PDF</label><input type="file" id="doomsong-plaguescape-file" name="map" accept=".pdf,application/pdf">'}
+      content.innerHTML = `<header class="doomsong-import-heading">
+        <h1 class="blackletter">The Plaguescape</h1>
+        <p>Create a GM scene and a player scene from the overview map.</p>
+      </header>
+      <div class="doomsong-import-source ${hasMap ? "is-ready" : ""}">
+        <span class="doomsong-import-source-icon" aria-hidden="true"><i class="fa-solid ${hasMap ? "fa-check" : "fa-map"}"></i></span>
+        <div>${hasMap ? "<h2>Map ready</h2><p class=\"doomsong-import-hint\">Foundry will create any missing overview scenes.</p>" :
+          '<h2><label for="doomsong-plaguescape-file">Choose the map PDF</label></h2><input type="file" id="doomsong-plaguescape-file" name="map" accept=".pdf,application/pdf">'}</div>
+      </div>
         <p class="doomsong-map-status" role="status"></p>`;
       super({
         ...options,
         window: { title: "Plaguescape Scene Importer" },
-        position: { width: 460 },
+        classes: ["doomsong", "doomsong-importer-window"],
+        position: { width: 520 },
         form: { closeOnSubmit: false },
         content,
         buttons: [{
-          action: "import", label: "Create GM and player scenes", default: true,
-          callback: async (_event, _button, app) => {
+          action: "import", label: "Create GM and player scenes", default: true, disabled: !hasMap,
+          callback: async (_event, button, app) => {
             if (importing) return;
             const status = app.element.querySelector(".doomsong-map-status");
             const file = app.element.querySelector('[name="map"]')?.files[0];
@@ -97,6 +105,7 @@ export function registerPlaguescapeImporter(moduleId, storage) {
               return;
             }
             importing = true;
+            button.disabled = true;
             try {
               if (!asset?.src) {
                 status.textContent = "Rendering and uploading the map…";
@@ -117,9 +126,16 @@ export function registerPlaguescapeImporter(moduleId, storage) {
               ui.notifications.error(error.message);
             } finally {
               importing = false;
+              button.disabled = false;
             }
           }
         }]
+      });
+      this.addEventListener("render", () => {
+        const input = this.element.querySelector('[name="map"]');
+        input?.addEventListener("change", () => {
+          this.element.querySelector('[data-action="import"]').disabled = importing || !input.files.length;
+        });
       });
     }
   }

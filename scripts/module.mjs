@@ -6,7 +6,7 @@ import {
 } from "./adventure-maps.mjs";
 import { readAdventureActors, readAdventureQuest, readRelics } from "./adventure-content.mjs";
 import { ADVENTURE_MOTIVES, CORE_MOTIVES, readCreatureMotives } from "./creature-motives.mjs";
-import { BESTIARY, readBestiary } from "./bestiary.mjs";
+import { readBestiary } from "./bestiary.mjs";
 import { createBestiaryArtworkStore } from "./bestiary-art.mjs";
 import { registerBookSharing, showBookPage } from "./book-sharing.mjs";
 import { createBookTables, positionedLines, readAdventureTables, readBookRuns, readCoreTables } from "./book-tables.mjs";
@@ -18,7 +18,7 @@ import { formatJournalHTML } from "./journal-format.mjs";
 import { JOURNAL_TEXT_VERSION, journalSections, readJournalSection } from "./journal-text.mjs";
 import { insertJournalIllustrations, saveJournalIllustrations } from "./journal-art.mjs";
 import { withPDF } from "./pdf-source.mjs";
-import { LOCAL_ADVENTURE, privateAdventureURL, savePrivateAdventure } from "./private-adventure.mjs";
+import { hasPrivateAdventure, LOCAL_ADVENTURE, privateAdventureURL, savePrivateAdventure } from "./private-adventure.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
 import { itemData, npcActions, npcTraits } from "./current-system.mjs";
 import { ensureGMPlaguescapeScene, hasPlaguescapeMap, registerPlaguescapeImporter } from "./plaguescape.mjs";
@@ -136,61 +136,23 @@ async function compendiumFolder(name, data = {}) {
   return existing ?? foundry.documents.Folder.create({ name, type: "Compendium", ...data });
 }
 
+async function placePack(pack, key) {
+  const adventure = Object.hasOwn(ADVENTURE_PACKS, key);
+  const reference = key === "journals";
+  const folder = await compendiumFolder(
+    adventure ? BOOKS.adventure.title : reference ? "Doomsong PDF References" : "Doomsong",
+    { sorting: "m", color: "#3a0f0c" }
+  );
+  await pack.setFolder(folder);
+  const order = Object.keys(adventure ? ADVENTURE_PACKS : CORE_PACKS).indexOf(key);
+  const sort = (order + 1) * CONST.SORT_INTEGER_DENSITY;
+  if (pack.sort !== sort) await pack.configure({ sort });
+}
+
 async function organizeExistingCorePacks() {
-  const packs = Object.entries(CORE_PACKS).flatMap(([key, { type }]) => {
+  for (const [key, { type }] of Object.entries(CORE_PACKS)) {
     const pack = game.packs.get(`world.doomsong-core-${key}`);
-    return pack?.documentName === type ? [pack] : [];
-  });
-  if (!packs.length) return;
-  for (const pack of packs) await pack.setFolder(await compendiumFolder(
-    pack.collection.endsWith("-journals") ? "Doomsong PDF References" : "Doomsong"
-  ));
-}
-
-let copyingContent = false;
-
-async function copyContentLayout() {
-  if (!game.user.isGM || copyingContent) return;
-  const keys = Object.keys(CORE_PACKS).filter(key => key !== "journals");
-  const sources = keys.map(key => game.packs.get(`doomsong-content.${key}`));
-  if (sources.some(pack => !pack)) {
-    return ui.notifications.warn("Enable the supplied Doomsong Core Book Content module in this world first.");
-  }
-  copyingContent = true;
-  try {
-    const folder = await compendiumFolder("Doomsong", { sorting: "m", color: "#3a0f0c" });
-    let copied = 0;
-    for (const [index, key] of keys.entries()) {
-      const name = `doomsong-core-${key}`;
-      const { label, type } = CORE_PACKS[key];
-      const source = sources[index];
-      if (source.documentName !== type) throw new Error(`Unexpected document type in ${source.title}.`);
-      let pack = game.packs.get(`world.${name}`);
-      if (!pack) {
-        pack = await foundry.documents.collections.CompendiumCollection.createCompendium(
-          { ...source.metadata, name, label, type }, { source: source.collection });
-        copied++;
-      }
-      if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
-      await pack.setFolder(folder);
-      await pack.configure({ sort: (index + 1) * CONST.SORT_INTEGER_DENSITY });
-    }
-    ui.notifications.info(`Doomsong layout ready. Copied ${copied} compendiums from the local content module.`);
-  } catch (error) {
-    console.error(MODULE, error);
-    ui.notifications.error(error.message);
-  } finally {
-    copyingContent = false;
-  }
-}
-
-class ContentLayoutDialog extends foundry.applications.api.DialogV2 {
-  constructor() {
-    super({
-      window: { title: "Doomsong compendium layout" },
-      content: "<p>Copy missing compendiums from the enabled Doomsong Core Book Content module into this world. Existing compendiums are kept and sorted into the Doomsong folder.</p>",
-      buttons: [{ action: "copy", label: "Copy compendiums", default: true, callback: copyContentLayout }]
-    });
+    if (pack?.documentName === type) await placePack(pack, key);
   }
 }
 
@@ -204,7 +166,7 @@ async function getPack(key) {
     });
   if (pack.documentName !== type) throw new Error(`The ${label} compendium name is already in use.`);
   if (pack.locked) throw new Error(`Unlock the ${label} compendium before importing into it.`);
-  await pack.setFolder(await compendiumFolder(adventure ? BOOKS.adventure.title : key === "journals" ? "Doomsong PDF References" : "Doomsong"));
+  await placePack(pack, key);
   return pack;
 }
 
@@ -660,65 +622,102 @@ let importing = false;
 let importerWindow;
 
 
-function importerContent() {
+function importCheckbox(name, label, { value, checked = true, disabled = false } = {}) {
+  return `<label class="doomsong-import-option">
+    <input type="checkbox" name="${name}" ${value === undefined ? "" : `value="${value}"`}
+      ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+    <span>${escapeHTML(label)}</span>
+  </label>`;
+}
+
+function importerContent(adventureAvailable) {
   const content = document.createElement("div");
-  const choices = Object.entries(BOOKS).map(([key, book]) =>
-    `<option value="${key}">${book.title}</option>`).join("");
+  const choices = Object.entries(BOOKS).map(([key, { title }]) => `
+    <button type="button" data-select-book="${key}" aria-pressed="false">
+      <i class="fa-solid ${key === "core" ? "fa-book" : "fa-map"}" aria-hidden="true"></i>
+      <span>${title}</span>
+    </button>`);
   const panels = Object.entries(BOOKS).map(([key, book]) => {
-    const uploaded = source(key);
-    if (key === "adventure" && uploaded?.path !== LOCAL_ADVENTURE) {
-      return `<section data-import-book="${key}" hidden>
-        <label for="doomsong-import-${key}">${book.title} PDF</label>
-        <input id="doomsong-import-${key}" type="file" accept=".pdf,application/pdf" name="pdf">
-        <p class="hint">Stored privately in this GM browser.${uploaded?.path ? " Remove the old server copy from Foundry data storage." : ""}</p>
-      </section>`;
-    }
-    if (!uploaded?.path) {
-      return `<section data-import-book="${key}" hidden>
-        <label for="doomsong-import-${key}">${book.title} PDF</label>
-        <input id="doomsong-import-${key}" type="file" accept=".pdf,application/pdf" name="pdf">
-        <label for="doomsong-server-${key}">Or use a PDF already on the server</label>
-        <input id="doomsong-server-${key}" name="serverPDF" type="text" placeholder="Foundry data path">
-        <button type="button" data-browse-pdf>Browse server PDFs</button>
-        <p class="hint">Anyone with the core PDF’s Foundry file URL can open it. Show Players uses this file.</p>
-      </section>`;
-    }
-    const chapters = uploaded.contents.map(chapter =>
-      `<label><input type="checkbox" name="chapter" value="${chapter.page}" checked> ${escapeHTML(chapter.title)}</label>`).join("");
-    const canPin = key === "adventure" && hasPlaguescapeMap(MODULE);
-    const packs = key === "core" ? `<fieldset class="doomsong-chapters">
-      <legend>Compendiums</legend>
-      <label><input type="checkbox" name="bestiary" checked> ${BESTIARY}</label>
-      <label><input type="checkbox" name="tables" checked> Life Path and occult vow roll tables</label>
-      <label><input type="checkbox" name="checks" checked> Check and damage reference journal</label>
-      ${Object.entries(ITEM_PACKS).map(([pack, label]) => `<label><input type="checkbox" name="itemPack" value="${pack}" checked> ${label}</label>`).join("")}
-      <label><input type="checkbox" name="artwork" checked> Use PDF artwork for items and creatures</label>
-      </fieldset>` : `<fieldset class="doomsong-chapters">
-        <legend>Adventure maps</legend>
-        <label><input type="checkbox" name="locationScenes" checked> Create the location scene compendium</label>
-        <label><input type="checkbox" name="locationPins" ${canPin ? "checked" : "disabled"}> Add location pins to the GM Plaguescape map</label>
-        <p class="hint">${canPin ? "Adding pins also imports the regional journals they link to." :
-          "Import the Map of the Plaguescape to enable overview pins."}</p>
-      </fieldset><fieldset class="doomsong-chapters">
-        <legend>Adventure compendiums</legend>
-        <label><input type="checkbox" name="tables" checked> Adventure roll tables</label>
-        <label><input type="checkbox" name="questTracker" checked> Quest and totem tracker journal</label>
-        <label><input type="checkbox" name="adventureActors" checked> Important characters and denizens</label>
-        <label><input type="checkbox" name="adventureAbilities" checked> Adventure abilities</label>
-        <label><input type="checkbox" name="adventureRelics" checked> Profane relics and warding items</label>
-      </fieldset>`;
-    return `<section data-import-book="${key}" hidden>
-      ${key === "adventure" ? '<label>Choose the adventure PDF again on this browser <input type="file" accept=".pdf,application/pdf" name="pdf"></label>' : ""}
-      <fieldset class="doomsong-chapters"><legend>Chapter journals</legend>${chapters}
-        <label><input type="checkbox" name="journalArtwork"> Include major illustrations in journal text</label>
-      </fieldset>
-      ${packs}
+    const adventure = key === "adventure";
+    const saved = source(key);
+    const ready = Boolean(adventure ? saved?.path === LOCAL_ADVENTURE && adventureAvailable : saved?.path);
+    const fileField = `<input type="file" id="doomsong-import-${key}" name="pdf" accept=".pdf,application/pdf"
+      aria-label="${book.title} PDF">`;
+    if (!ready) return `<section data-import-book="${key}" hidden>
+      <div class="doomsong-import-source">
+        <span class="doomsong-import-source-icon" aria-hidden="true"><i class="fa-solid fa-file-pdf"></i></span>
+        <div>
+          <h2><label for="doomsong-import-${key}">Choose your PDF</label></h2>
+          <p class="doomsong-import-hint">${adventure
+            ? "The adventure PDF stays private in this browser."
+            : "The core PDF is stored in your world. Anyone with its Foundry file link can open it."}</p>
+          ${fileField}
+        </div>
+      </div>
+      ${adventure ? "" : `<details class="doomsong-import-disclosure">
+        <summary>Use a PDF already on the server</summary>
+        <div class="doomsong-import-server">
+          <input id="doomsong-server-${key}" name="serverPDF" type="text" aria-label="Foundry data path" placeholder="Foundry data path">
+          <button type="button" class="ds-btn" data-browse-pdf>Browse files</button>
+        </div>
+      </details>`}
     </section>`;
-  }).join("");
-  content.innerHTML = `<label for="doomsong-import-book">Book</label>
-    <select id="doomsong-import-book" name="book">${choices}</select>
-    ${panels}
-    <p class="doomsong-import-status" role="status"></p>`;
+
+    const chapters = saved.contents.map(chapter => importCheckbox("chapter", chapter.title, { value: chapter.page })).join("");
+    const canPin = adventure && hasPlaguescapeMap(MODULE);
+    const packs = adventure ? [
+      importCheckbox("locationScenes", "Location scenes"),
+      importCheckbox("locationPins", "GM map pins", { checked: canPin, disabled: !canPin }),
+      importCheckbox("tables", "Adventure roll tables"),
+      importCheckbox("questTracker", "Quest and totem tracker"),
+      importCheckbox("adventureActors", "Important characters and denizens"),
+      importCheckbox("adventureAbilities", "Adventure abilities"),
+      importCheckbox("adventureRelics", "Profane relics and warding items")
+    ] : [
+      ...Object.entries(ITEM_PACKS).map(([pack, label]) => importCheckbox("itemPack", label, { value: pack })),
+      importCheckbox("bestiary", "Bestiary"),
+      importCheckbox("tables", "Life Path and occult vow tables"),
+      importCheckbox("checks", "Check and damage reference")
+    ];
+    return `<section data-import-book="${key}" hidden>
+      <div class="doomsong-import-source is-ready">
+        <span class="doomsong-import-source-icon" aria-hidden="true"><i class="fa-solid fa-check"></i></span>
+        <div>
+          <h2>Ready to import</h2>
+          <p class="doomsong-import-hint">Import your selected content into ${adventure ? "the adventure compendiums" : "the Doomsong compendiums"}.</p>
+        </div>
+      </div>
+      <details class="doomsong-import-disclosure">
+        <summary>Choose content <span class="doomsong-import-count" data-chapter-count></span></summary>
+        <fieldset class="doomsong-chapters">
+          <legend>Chapter journals</legend>
+          <button type="button" class="ds-btn small" data-toggle-chapters>Clear chapters</button>
+          <div class="doomsong-import-options">${chapters}</div>
+        </fieldset>
+        <fieldset class="doomsong-chapters">
+          <legend>${adventure ? "Adventure content" : "Compendiums"}</legend>
+          <div class="doomsong-import-options">${packs.join("")}</div>
+          ${adventure && !canPin ? '<p class="doomsong-import-hint">Create the GM Plaguescape overview to enable map pins.</p>' : ""}
+        </fieldset>
+        <fieldset class="doomsong-chapters">
+          <legend>Artwork</legend>
+          ${importCheckbox("journalArtwork", "Major illustrations in chapter journals", { checked: false })}
+          ${adventure ? "" : importCheckbox("artwork", "PDF artwork for items and creatures")}
+        </fieldset>
+      </details>
+      ${adventure ? `<details class="doomsong-import-disclosure">
+        <summary>Replace adventure PDF</summary>
+        ${fileField}
+      </details>` : ""}
+    </section>`;
+  });
+  content.innerHTML = `<header class="doomsong-import-heading">
+      <h1 class="blackletter">Import a Book</h1>
+      <p>Choose a book to open or import into Foundry.</p>
+    </header>
+    <div class="doomsong-import-books" role="group" aria-label="Book">${choices.join("")}</div>
+    <p class="doomsong-import-status" role="status"></p>
+    ${panels.join("")}`;
   return content;
 }
 
@@ -790,6 +789,7 @@ async function reviewImport(key, book, selection) {
     rows.push("<li>Item and creature artwork · fill missing default art where available</li>");
   }
   return foundry.applications.api.DialogV2.confirm({
+    classes: ["doomsong", "doomsong-import-review"],
     window: { title: `Review ${BOOKS[key].title} import` },
     content: `<ul>${rows.join("")}</ul>` +
       (warnings.length ? `<ul>${warnings.map(warning => `<li>${escapeHTML(warning)}</li>`).join("")}</ul>` : "") +
@@ -804,10 +804,8 @@ async function importSelected(app, retry = null) {
   if (importing) return;
   const key = retry?.key ?? app.selectedBook;
   const book = source(key);
-  const needsPDF = key === "adventure" ? book?.path !== LOCAL_ADVENTURE : !book?.path;
+  const needsPDF = !app.isBookReady(key);
   const status = app.element.querySelector(".doomsong-import-status");
-  const choice = app.element.querySelector('[name="book"]');
-  const retryButton = app.element.querySelector('[data-action="retry-import"]');
   const panel = app.element.querySelector(`[data-import-book="${key}"]`);
   const file = retry ? undefined : panel.querySelector('[name="pdf"]')?.files[0];
   const serverPath = retry ? undefined : panel.querySelector('[name="serverPDF"]')?.value.trim();
@@ -826,8 +824,7 @@ async function importSelected(app, retry = null) {
     return;
   }
   importing = true;
-  choice.disabled = true;
-  retryButton.disabled = true;
+  app.updateControls();
   try {
     if (needsPDF || (key === "adventure" && file)) {
       if (serverPath) {
@@ -836,9 +833,11 @@ async function importSelected(app, retry = null) {
       } else {
         status.textContent = key === "adventure" ? "Reading the private adventure PDF…" : "Reading the PDF and uploading it…";
         await uploadBook(key, file);
+        if (key === "adventure") app.adventureAvailable = true;
       }
+      if (app.importRetry?.key === key) app.importRetry = null;
+      if (app.importReport?.key === key) app.importReport = null;
       app.refreshContent();
-      app.element.querySelector(".doomsong-import-status").textContent = "PDF ready. Select the content to import.";
       return;
     }
 
@@ -1000,8 +999,7 @@ async function importSelected(app, retry = null) {
     ui.notifications.error(error.message);
   } finally {
     importing = false;
-    choice.disabled = false;
-    app.updateRetryButton();
+    app.updateControls();
   }
 }
 
@@ -1014,23 +1012,32 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     }
     super({
       ...options,
-      window: { title: "Doomsong Importer" },
-      classes: ["doomsong-importer-window"],
-      position: { width: 515 },
+      window: { title: "Doomsong Importer", resizable: true },
+      classes: ["doomsong", "doomsong-importer-window"],
+      position: { width: 650 },
       form: { closeOnSubmit: false },
-      content: importerContent(),
+      content: "<p>Opening importer…</p>",
       buttons: [
-        { action: "import", label: "Import selected content", default: true,
+        { action: "import", label: "Load PDF", default: true, disabled: true,
           callback: (_event, _button, app) => importSelected(app) },
-        { action: "retry-import", label: "Retry failed selections",
+        { action: "retry-import", label: "Retry failed selections", disabled: true,
           callback: (_event, _button, app) => app.importRetry && importSelected(app, app.importRetry) },
-        { action: "read", label: "Open reader", callback: (_event, _button, app) =>
+        { action: "read", label: "Open reader", disabled: true, callback: (_event, _button, app) =>
           openBook(app.selectedBook).catch(error => ui.notifications.error(error.message)) }
       ]
     });
     importerWindow = this;
     this.selectedBook = key;
-    this.addEventListener("render", () => this.refreshContent());
+    this.addEventListener("render", async () => {
+      if (this.adventureAvailable === undefined) {
+        this.adventureAvailable = source("adventure")?.path === LOCAL_ADVENTURE &&
+          await hasPrivateAdventure().catch(error => {
+            console.warn(MODULE, error);
+            return false;
+          });
+      }
+      if (this.rendered) this.refreshContent();
+    });
     this.addEventListener("close", () => {
       if (importerWindow === this) importerWindow = undefined;
     });
@@ -1038,54 +1045,87 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
 
   refreshContent() {
     const content = this.element.querySelector(".dialog-content");
-    content.replaceChildren(...importerContent().childNodes);
-    const choice = content.querySelector('[name="book"]');
-    choice.addEventListener("change", () => this.selectBook(choice.value));
-    for (const button of content.querySelectorAll("[data-browse-pdf]")) {
-      const input = button.closest("section").querySelector('[name="serverPDF"]');
-      button.addEventListener("click", () => {
+    content.replaceChildren(...importerContent(this.adventureAvailable).childNodes);
+    for (const button of content.querySelectorAll("[data-select-book]")) {
+      button.addEventListener("click", () => this.selectBook(button.dataset.selectBook));
+    }
+    for (const panel of content.querySelectorAll("[data-import-book]")) {
+      const file = panel.querySelector('[name="pdf"]');
+      const server = panel.querySelector('[name="serverPDF"]');
+      file?.addEventListener("change", () => {
+        if (file.files.length && server) server.value = "";
+        this.updateControls();
+      });
+      server?.addEventListener("input", () => {
+        if (server.value.trim() && file) file.value = "";
+        this.updateControls();
+      });
+      panel.addEventListener("change", event => {
+        if (event.target.type === "checkbox") this.updateControls();
+      });
+      panel.querySelector("[data-toggle-chapters]")?.addEventListener("click", () => {
+        const chapters = [...panel.querySelectorAll('[name="chapter"]')];
+        const checked = !chapters.every(chapter => chapter.checked);
+        for (const chapter of chapters) chapter.checked = checked;
+        this.updateControls();
+      });
+      panel.querySelector("[data-browse-pdf]")?.addEventListener("click", () => {
         new foundry.applications.apps.FilePicker.implementation({
-          type: "any", current: input.value, callback: path => {
-            input.value = path;
-            input.dispatchEvent(new Event("input"));
+          type: "any", current: server.value, callback: path => {
+            server.value = path;
+            server.dispatchEvent(new Event("input"));
           }
         }).browse().catch(error => ui.notifications.error(error.message));
       });
-      input.addEventListener("input", () => this.selectBook(this.selectedBook));
     }
-    content.querySelector('[data-import-book="adventure"] [name="pdf"]')
-      .addEventListener("change", () => this.selectBook(this.selectedBook));
     this.selectBook(this.selectedBook);
   }
 
-  updateRetryButton() {
-    const button = this.element?.querySelector('[data-action="retry-import"]');
-    if (!button) return;
-    button.hidden = this.importRetry?.key !== this.selectedBook;
-    button.disabled = button.hidden || importing;
+  isBookReady(key) {
+    const path = source(key)?.path;
+    return key === "adventure" ? path === LOCAL_ADVENTURE && this.adventureAvailable : Boolean(path);
+  }
+
+  updateControls() {
+    const panel = this.element?.querySelector(`[data-import-book="${this.selectedBook}"]`);
+    if (!panel) return;
+    const ready = this.isBookReady(this.selectedBook);
+    const serverPath = panel.querySelector('[name="serverPDF"]')?.value.trim();
+    const file = panel.querySelector('[name="pdf"]')?.files.length;
+    const submit = this.element.querySelector('button[data-action="import"]');
+    submit.textContent = importing ? "Working…" : file || !ready
+      ? (serverPath ? "Use server PDF" : "Load PDF") : "Import selected content";
+    submit.disabled = importing || (!ready && !file && !serverPath);
+    const reader = this.element.querySelector('button[data-action="read"]');
+    reader.hidden = !ready;
+    reader.disabled = importing || !ready;
+    const retry = this.element.querySelector('button[data-action="retry-import"]');
+    retry.hidden = this.importRetry?.key !== this.selectedBook;
+    retry.disabled = importing || retry.hidden;
+
+    panel.inert = importing;
+    for (const button of this.element.querySelectorAll("[data-select-book]")) button.disabled = importing;
+    const chapterCount = panel.querySelector("[data-chapter-count]");
+    if (chapterCount) {
+      const total = panel.querySelectorAll('[name="chapter"]').length;
+      const selected = panel.querySelectorAll('[name="chapter"]:checked').length;
+      chapterCount.textContent = `${selected} of ${total} chapters`;
+      panel.querySelector("[data-toggle-chapters]").textContent = selected === total ? "Clear chapters" : "Select all chapters";
+    }
   }
 
   selectBook(key) {
     this.selectedBook = key;
     if (!this.rendered) return;
-    const choice = this.element.querySelector('[name="book"]');
-    if (!choice) return;
-    choice.value = key;
+    for (const button of this.element.querySelectorAll("[data-select-book]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.selectBook === key));
+    }
     for (const panel of this.element.querySelectorAll("[data-import-book]")) {
       panel.hidden = panel.dataset.importBook !== key;
     }
-    const stored = source(key)?.path;
-    const uploaded = key === "adventure" ? stored === LOCAL_ADVENTURE : Boolean(stored);
-    const panel = this.element.querySelector(`[data-import-book="${key}"]`);
-    const serverPath = panel.querySelector('[name="serverPDF"]')?.value.trim();
-    const localFile = panel.querySelector('[name="pdf"]')?.files.length;
-    this.element.querySelector('button[data-action="import"]').textContent =
-      key === "adventure" && (!uploaded || localFile) ? "Load private PDF" :
-        uploaded ? "Import selected content" : serverPath ? "Use server PDF" : "Upload PDF";
-    this.element.querySelector('button[data-action="read"]').disabled = !uploaded;
-    this.element.querySelector(".doomsong-import-status").textContent =
-      this.importReport?.key === key ? this.importReport.text : "";
-    this.updateRetryButton();
+    const status = this.element.querySelector(".doomsong-import-status");
+    if (status) status.textContent = this.importReport?.key === key ? this.importReport.text : "";
+    this.updateControls();
   }
 }
 
@@ -1102,11 +1142,6 @@ Hooks.once("init", () => {
   game.settings.register(MODULE, "darkOmensHistory", { scope: "world", config: false, type: Object, default: { drawn: [] } });
   registerBookSharing(MODULE, openBook);
   registerLocationActions();
-  game.settings.registerMenu(MODULE, "contentLayout", {
-    name: "Doomsong content layout", label: "Copy supplied layout",
-    hint: "Use the enabled Doomsong Core Book Content module as the compendium layout for this world.",
-    icon: "fa-solid fa-folder-tree", type: ContentLayoutDialog, restricted: true
-  });
   registerPlaguescapeImporter(MODULE, storage);
   for (const [setting, key, type] of [
     ["importer", "core", ImporterDialog],

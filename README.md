@@ -14,17 +14,17 @@ Before a book import, the review shows which packs will be created or checked fo
 
 The core and adventure importers identify the books by their chapter bookmarks. PDFs can have different total page counts. Keep the chapter bookmarks intact. Map crops and some structured imports still expect the published layout and page positions.
 
-## Match the supplied compendiums
+## Compendium layout
 
-Enable the local **Doomsong: Core Book Content** module, then open **Configure Settings → Module Settings → Doomsong content layout**. **Copy supplied layout** creates the ten standard compendiums under **Doomsong** in the supplied order. Foundry copies missing packs from the enabled module, including their internal folders and entries. Existing world packs are retained. Keep the source module installed for asset paths and links pointing to it. The importer package contains none of the source module’s content.
+The importer creates the packs it needs when you import content. Equipment, Abilities, Occult Abilities, Tables, and Bestiary use the supplied content module’s labels and order under **Doomsong**. The importer works directly from your PDFs without the supplied content module enabled.
 
-PDF chapter journals go under **Doomsong PDF References**. The adventure import retains its own folder for the PDF journals, location scenes, and other adventure-specific material.
+Core PDF journals go under **Doomsong PDF References**. The adventure journals, location scenes, and other adventure-specific material stay together under **Lord Have Mercy Upon Us**.
 
 ## Import the core rulebook
 
 1. Open a Doomsong world and enable **Doomsong Importer** in **Manage Modules**.
 2. Go to **Configure Settings → Module Settings → Doomsong Core Import** and click **Open Importer**. Select your core rulebook PDF and click **Upload PDF**.
-3. Select the chapters and compendiums you want, then click **Import selected content**. Find the packs under **Compendium Packs → Doomsong**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
+3. Click **Import selected content** for the default selection, or open **Choose content** to adjust the chapters, compendiums, and artwork. Find the packs under **Compendium Packs → Doomsong**. Open journals and NPCs there or use Foundry's **Import Entry** command to copy them into your world. Drag items from their compendium onto a character sheet.
 
 The importer stores the core PDF as a file in the world's data folder. Anyone who can reach the Foundry file URL can open it. **Open reader** and the journal's source links open a floating, resizable PDF reader in Foundry. The reader loads PDF data on demand when the server supports byte-range requests. Click **×** to close the reader or **Minimize** to keep it ready for quick reopening. Use **Pop out** to open the current page in a separate browser window.
 

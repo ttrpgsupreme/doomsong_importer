@@ -22,6 +22,12 @@ async function privatePDF(mode, key, operation) {
 
 let cached;
 
+export async function hasPrivateAdventure() {
+  if (!game.user.isGM) return false;
+  const key = adventureKey();
+  return cached?.key === key || (await privatePDF("readonly", key, (store, id) => store.getKey(id))) === key;
+}
+
 export async function savePrivateAdventure(file) {
   if (!game.user.isGM) throw new Error("Only the GM can load the adventure PDF.");
   const key = adventureKey();
