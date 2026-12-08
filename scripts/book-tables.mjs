@@ -1,3 +1,4 @@
+import { isManagedArtwork, tableCatalogIcon } from "./catalog-icons.mjs";
 import { readStrictly } from "./extraction.mjs";
 import { cleanText, escapeHTML, joinRuns, textRuns } from "./pdf-text.mjs";
 
@@ -393,6 +394,21 @@ function resultHTML(row, book, pageLink, targets, pageCount) {
   return `<p>${text}</p>${references.length ? `<p>${references.join(" · ")}</p>` : ""}`;
 }
 
+async function refreshTableArtwork(pack, id, name, img) {
+  const table = await pack.getDocument(id);
+  if (img !== table.img && isManagedArtwork(table.img, null, pack.documentClass.DEFAULT_ICON, "icons/svg/d20-grey.svg")) {
+    await table.update({ img });
+  }
+  const results = [];
+  for (const result of table.results) {
+    const icon = tableCatalogIcon(name, result.range);
+    if (icon !== result.img && isManagedArtwork(result.img, null, "icons/svg/d20-black.svg", "icons/svg/dice-target.svg")) {
+      results.push({ _id: result.id, img: icon });
+    }
+  }
+  if (results.length) await table.updateEmbeddedDocuments("TableResult", results);
+}
+
 export async function createBookTables(pack, tables, moduleId, book, sourceLink, progress, { pageCount = Infinity } = {}) {
   const entries = await pack.getIndex({ fields: [`flags.${moduleId}.pdfTable`] });
   const ids = new Map(entries.map(entry => [entry.flags?.[moduleId]?.pdfTable, entry._id]));
@@ -407,7 +423,11 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
   const documents = [];
   for (const table of tables) {
-    if (ids.has(table.id)) continue;
+    const img = tableCatalogIcon(table.name);
+    if (ids.has(table.id)) {
+      if (img) await refreshTableArtwork(pack, ids.get(table.id), table.name, img);
+      continue;
+    }
     progress(`Preparing table · ${table.name}`);
     if (!folders.has(table.folder)) {
       const folder = await foundry.documents.Folder.create({ name: table.folder, type: "RollTable" }, { pack: pack.collection });
@@ -420,12 +440,15 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
     documents.push({
       _id: targets.get(table.page).find(target => target.key === table.id).id,
       name: table.name, formula: table.formula, replacement: !table.drawOnce, displayRoll: true,
+      ...(img ? { img } : {}),
       folder: folders.get(table.folder),
       description: `<p>${source}</p>${table.note ? `<p>${escapeHTML(table.note)}</p>` : ""}${omen}`,
       flags: { [moduleId]: { pdfTable: table.id, sourcePage: table.page } },
       results: table.rows.map(row => {
         const name = row.label ?? (row.source || row.text.length < 66 ? row.text : row.text.split(/\.(?: |$)/)[0].slice(0, 65));
+        const img = tableCatalogIcon(table.name, row.range);
         return { type: "text", weight: 1, range: row.range, name,
+          ...(img ? { img } : {}),
           description: resultHTML(row, book, sourceLink, targets, pageCount) };
       })
     });

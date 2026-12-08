@@ -1,76 +1,87 @@
-import { createPDFArtworkStore } from "./pdf-artwork.mjs";
+import { actorPortraitKey } from "./catalog-icons.mjs";
+import { clearOutsidePaper, createPDFArtworkStore } from "./pdf-artwork.mjs";
 
-// Rectangles are measured on a 213 × 300 rendering of the core PDF.
-export const BESTIARY_CROPS = {
-  canine: [169, 105, 38, 177, 130],
-  rat: [169, 162, 224, 191, 244],
-  militia: [224, 111, 43, 192, 145],
-  archer: [225, 23, 26, 107, 147],
-  assassin: [225, 121, 66, 200, 147],
-  brute: [226, 24, 30, 100, 127],
-  rider: [226, 113, 30, 186, 127],
-  duellist: [227, 23, 49, 105, 126],
-  templar: [227, 123, 27, 187, 127],
-  bear: [228, 139, 108, 197, 198],
-  wulf: [228, 104, 195, 187, 281],
-  bautenlobbe: [232, 78, 16, 171, 139],
-  "dire-pike": [234, 121, 40, 192, 68],
-  "ancient-dire-pike": [235, 119, 45, 205, 100],
-  doldenne: [237, 47, 210, 116, 300],
-  cromdenne: [237, 66, 8, 139, 54],
-  fennig: [238, 43, 32, 157, 92],
-  goutspawn: [240, 41, 27, 192, 101],
-  gowenfly: [241, 50, 35, 176, 107],
-  hope: [242, 115, 37, 209, 195],
-  "laceworker-hatchling": [245, 114, 1, 199, 41],
-  portalweb: [247, 38, 9, 114, 99],
-  razorblack: [249, 21, 7, 120, 101],
-  mannekin: [250, 79, 7, 124, 81],
-  monodon: [252, 75, 37, 188, 105],
-  muirslang: [253, 79, 32, 172, 105],
-  eddervine: [254, 26, 51, 101, 111],
-  hyrne: [254, 103, 19, 173, 111],
-  natterjack: [256, 38, 37, 162, 104],
-  nattmara: [257, 24, 39, 174, 102],
-  olm: [258, 23, 44, 110, 129],
-  oneirognatha: [258, 108, 169, 180, 201],
-  "lesser-sublime": [259, 56, 29, 163, 106],
-  "opiri-falsere": [262, 29, 48, 96, 130],
-  "opiri-gara": [262, 76, 19, 139, 107],
-  "opiri-alect": [265, 33, 16, 101, 113],
-  "opiri-squab": [265, 81, 126, 106, 161],
-  "opiri-archein": [267, 9, 1, 97, 108],
-  scythound: [268, 43, 30, 168, 105],
-  seft: [272, 53, 6, 148, 115],
-  lythe: [274, 79, 11, 138, 132],
-  flodden: [277, 33, 3, 99, 82],
-  gloamer: [277, 121, 3, 187, 82],
-  husk: [278, 24, 138, 106, 272],
-  ylfe: [280, 35, 31, 173, 82]
+export const bestiaryArtReference = { width: 241, height: 340 };
+
+// Bounds on a 241 × 340 PDF preview. Optional dimensions select an embedded illustration
+// where artwork overlaps rules or a stat block. The final flag mirrors the print illustration.
+export const bestiaryCrops = {
+  archein: [267, 47, 0, 96, 56],
+  archer: [225, 24, 23, 108, 168],
+  assassin: [225, 145, 85, 224, 168],
+  bautenlobbe: [232, 28, 16, 230, 213, [1118, 1109]],
+  bear: [228, 148, 119, 226, 230, [854, 1166], true],
+  brute: [226, 42, 40, 117, 147],
+  cromdenne: [237, 76, 7, 166, 64],
+  doldenne: [237, 53, 238, 132, 340],
+  duellist: [227, 26, 51, 113, 145],
+  eddervine: [254, 32, 60, 132, 126],
+  fennig: [238, 48, 34, 190, 105],
+  flodden: [277, 43, 1, 121, 93],
+  gloamer: [277, 125, 1, 198, 93],
+  goutspawn: [240, 45, 17, 198, 121, [838, 574], true],
+  gowenfly: [241, 40, 11, 198, 121, [868, 611]],
+  hope: [242, 130, 42, 236, 216],
+  husk: [278, 22, 153, 121, 314],
+  hyrne: [254, 110, 18, 204, 129],
+  laceworker: [221, 0, 0, 145, 96],
+  lythe: [274, 92, 18, 149, 148],
+  mannekin: [250, 89, 15, 147, 90],
+  militia: [224, 117, 34, 219, 165],
+  monodon: [252, 1, 3, 240, 198, [2162, 1633]],
+  muirslang: [253, 82, 34, 198, 119],
+  natterjack: [256, 43, 13, 186, 122, [1165, 948]],
+  nattmara: [257, 32, 45, 208, 118],
+  olm: [258, 40, 49, 112, 148],
+  opiri: [262, 83, 15, 167, 147],
+  "opiri-alect": [265, 29, 6, 133, 149],
+  portalweb: [247, 36, 5, 132, 111],
+  razorblack: [249, 24, 8, 139, 116],
+  rider: [226, 129, 42, 215, 146],
+  scythound: [268, 54, 38, 193, 119],
+  seft: [272, 61, 8, 172, 130],
+  "sublime-oblivion": [259, 51, 16, 180, 125, [1067, 976]],
+  templar: [227, 137, 30, 209, 144],
+  wulf: [228, 100, 213, 237, 319, [854, 1166], true],
+  ylfe: [280, 41, 3, 207, 91],
+  "ylfe-hunter": [280, 152, 40, 207, 91],
+  "ylfe-lord": [280, 41, 20, 95, 92],
+  "ylfe-trickster": [280, 97, 3, 150, 91]
 };
 
-export function bestiaryArtworkKey(name) {
-  const key = name.toLowerCase().replaceAll(" ", "-");
-  if (Object.hasOwn(BESTIARY_CROPS, key)) return key;
-  if (name.startsWith("Bautenlobbe ")) return "bautenlobbe";
-  if (name === "Fingerling Swarm") return "dire-pike";
-  if (name === "Vermin Swarm") return "rat";
-  if (name.startsWith("Fennig ")) return "fennig";
-  if (name === "Gowenfly Swarm") return "gowenfly";
-  if (name === "Laceworker Hatchling Swarm" || name === "Laceworker Nest") return "laceworker-hatchling";
-  if (name.endsWith(" Portalweb")) return "portalweb";
-  if (name.endsWith(" Razorblack")) return "razorblack";
-  if (["Firkin", "Kilderkin", "Tunkin"].includes(name)) return "mannekin";
-  if (name === "Oneirognatha Worm") return "oneirognatha";
-  if (name === "Lesser Sublime of Oblivion (—)") return "lesser-sublime";
-  if (name === "Opiri-Runt") return "opiri-squab";
-  if (name.startsWith("Husk of ")) return "husk";
-  if (name.startsWith("Ylfe ")) return "ylfe";
+function drawPortrait(context, crop, size) {
+  clearOutsidePaper(crop);
+  context.drawImage(crop, (size - crop.width) / 2, (size - crop.height) / 2);
 }
 
-export function createBestiaryArtworkStore(pdf, directory) {
-  const artwork = createPDFArtworkStore(pdf, directory, BESTIARY_CROPS, { width: 213, height: 300, size: 512 });
-  return creature => artwork(bestiaryArtworkKey(creature.name));
+function drawToken(context, crop, size) {
+  const center = size / 2;
+  const parchment = context.createRadialGradient(center, center, 26, center, center, center);
+  parchment.addColorStop(0, "#f1e5c8");
+  parchment.addColorStop(1, "#b7a17e");
+  for (const [inset, fill] of [[1, "#49120d"], [5, "#771a11"], [14, "#2c1e17"], [18, parchment]]) {
+    context.fillStyle = fill;
+    context.beginPath();
+    context.arc(center, center, center - inset, 0, 2 * Math.PI);
+    context.fill();
+  }
+  context.save();
+  context.clip();
+  clearOutsidePaper(crop);
+  context.drawImage(crop, (size - crop.width) / 2, (size - crop.height) / 2);
+  context.restore();
+}
+
+export function createBestiaryArtworkStore(pdf, directory, tokenDirectory, ops) {
+  const reference = { ...bestiaryArtReference, ops, transparent: true };
+  const portraits = Object.fromEntries(Object.entries(bestiaryCrops).map(([key, bounds]) => [`portrait-${key}`, bounds]));
+  const portrait = createPDFArtworkStore(pdf, directory, portraits, { ...reference, size: 512, decorate: drawPortrait });
+  const token = createPDFArtworkStore(pdf, tokenDirectory, bestiaryCrops, { ...reference, size: 400, decorate: drawToken });
+  return async (_creature, name) => {
+    const key = actorPortraitKey(name);
+    if (!key) return undefined;
+    return { portrait: await portrait(`portrait-${key}`), token: await token(key) };
+  };
 }
 
 // Portraits that can be separated cleanly from the campaign's stat blocks.
@@ -87,5 +98,5 @@ const CAMPAIGN_CROPS = {
 
 export function createCampaignPortraitStore(pdf, directory) {
   const artwork = createPDFArtworkStore(pdf, directory, CAMPAIGN_CROPS, { width: 213, height: 300, size: 512 });
-  return creature => artwork(creature.name.toLowerCase().replaceAll(" ", "-"));
+  return async creature => ({ portrait: await artwork(creature.name.toLowerCase().replaceAll(" ", "-")) });
 }

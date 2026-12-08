@@ -5,7 +5,8 @@ import { createBookTables, readReferenceTables } from "./book-tables.mjs";
 import { importCampaignSchedule, importNativeCalendar, registerCalendarContent } from "./calendar-content.mjs";
 import { createCampaignAdventure, updateCampaignAdventurePins } from "./campaign-adventure.mjs";
 import { viewCampaignLocationLink } from "./campaign-location-scenes.mjs";
-import { catalogBannerSetting, prepareCatalogBanners, renderCatalogBanners } from "./catalog-art.mjs";
+import { catalogBannerSetting, prepareCatalogBanners, renderCatalogBanners, renderWelcomeScene } from "./catalog-art.mjs";
+import { actorCatalogIcon, isManagedArtwork, itemCatalogIcon } from "./catalog-icons.mjs";
 import {
   campaignSource, readCampaignBestiary, readCampaignConditions, readCampaignEquipment, readCampaignMagic, readCampaignTables
 } from "./campaign-catalog.mjs";
@@ -25,7 +26,7 @@ import { hasPrivateAdventure, LOCAL_ADVENTURE, privateAdventureURL, savePrivateA
 import { escapeHTML } from "./pdf-text.mjs";
 import { itemData, npcActions, npcTraits } from "./current-system.mjs";
 import { openReader, pdfURL, readerPage, viewerURL } from "./reader.mjs";
-import { gridlessScene, openSceneAssetStore, renderSceneImages } from "./scene-assets.mjs";
+import { gridlessScene, openSceneAssetStore } from "./scene-assets.mjs";
 
 const MODULE = "doomsong_importer";
 const BOOKS = {
@@ -210,17 +211,22 @@ async function createHeresyJournal(pack, pdf, book, name, contents, extract) {
 
 async function createCoreScene(pack, pdf, extract) {
   const index = await pack.getIndex();
-  if (index.some(entry => entry.name === "Doomsong")) return 0;
-  const save = await openSceneAssetStore(`${storage()}/core-scene`);
+  const entry = index.find(entry => entry.name === "Doomsong");
+  const sceneDocument = entry ? await pack.getDocument(entry._id) : undefined;
+  const directory = `${storage()}/core-scene`;
+  const legacy = `${directory}/welcome-cover.webp`;
+  const levels = sceneDocument?.toObject().levels;
+  if (sceneDocument && !levels?.some(level => level.background?.src === legacy)) return 0;
+  const save = await openSceneAssetStore(directory);
   const width = 2560, height = 1440;
-  const asset = await save("welcome-cover", () => extract("Welcome scene artwork", async () => {
-    const page = await pdf.getPage(1);
-    const base = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: width / (base.width * .36) });
-    const crop = { width, height, x: viewport.width * .54, y: viewport.height * .2 };
-    return renderSceneImages(page, viewport, crop);
-  }));
+  const asset = await save("welcome-title", () => extract("Welcome scene artwork", () => renderWelcomeScene(pdf, width, height)));
   if (!asset.src || !asset.thumb) return 0;
+  if (sceneDocument) {
+    const thumb = isManagedArtwork(sceneDocument.thumb, directory) ? asset.thumb : sceneDocument.thumb;
+    await sceneDocument.update({ thumb, levels: levels.map(level => level.background?.src === legacy
+      ? { ...level, background: { ...level.background, src: asset.src } } : level) });
+    return 0;
+  }
   const scene = gridlessScene({ ...asset, width, height }, "Doomsong");
   scene.levels[0].background.color = "#1e0e0b";
   await pack.documentClass.create({ ...scene, navName: "Welcome", environment: { cycle: false } }, { pack: pack.collection });
@@ -235,7 +241,7 @@ function plagueTotemMove(move) {
 
 async function createMonsters(pack, book, creatures, artwork, baseCreatures = []) {
   const core = book.key === "core";
-  const entries = await pack.getIndex({ fields: ["img", `flags.${MODULE}.creature`] });
+  const entries = await pack.getIndex({ fields: ["img", "prototypeToken.texture.src", `flags.${MODULE}.creature`] });
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.creature, entry]));
   const folders = new Map(pack.folders.map(folder => [folder.name, folder.id]));
   const byName = new Map([...baseCreatures, ...creatures].map(creature => [creature.name.toLowerCase(), creature]));
@@ -254,15 +260,22 @@ async function createMonsters(pack, book, creatures, artwork, baseCreatures = []
     const id = `${core ? "" : "adventure:"}${page}:${creature.name}`;
     const entry = existing.get(id) ?? (core ? entries.find(row => !row.flags?.[MODULE]?.creature &&
       row.name.toLowerCase() === name.toLowerCase()) : undefined);
-    const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
-    const img = artwork && defaultImage ? await artwork(creature) : undefined;
+    const portraitDirectory = `${storage()}/${core ? "bestiary-art" : "campaign-portraits"}`;
+    const canSetImage = isManagedArtwork(entry?.img, portraitDirectory, pack.documentClass.DEFAULT_ICON, CONST.DEFAULT_TOKEN);
+    const currentToken = entry?.prototypeToken?.texture?.src;
+    const canSetToken = isManagedArtwork(currentToken, `${storage()}/bestiary-tokens`, CONST.DEFAULT_TOKEN, "icons/svg/mystery-man.svg");
+    const icon = actorCatalogIcon(name);
+    const assets = !icon && artwork && (canSetImage || canSetToken) ? await artwork(creature, name) : undefined;
+    const img = canSetImage ? icon ?? assets?.portrait : undefined;
+    const token = canSetToken ? icon ?? assets?.token : undefined;
     const base = byName.get(creature.inherits?.toLowerCase());
     const fatherPlague = !core && creature.name === "Father Plague";
     const rawMoves = npcActions([...(base?.moves ?? []), ...creature.moves]);
     const moves = fatherPlague ? rawMoves.map(plagueTotemMove) : rawMoves;
     if (entry) {
       const changes = {};
-      if (img) changes.img = img;
+      if (img && img !== entry.img) changes.img = img;
+      if (token && token !== currentToken) changes["prototypeToken.texture.src"] = token;
       if (description || (!core && moves.length)) {
         const actor = await pack.getDocument(entry._id);
         const previous = actor.getFlag(MODULE, "bookDescription");
@@ -309,6 +322,7 @@ async function createMonsters(pack, book, creatures, artwork, baseCreatures = []
     actors.push({
       name, type: "npc", folder: folders.get(folder),
       ...(img ? { img } : {}),
+      ...(token ? { prototypeToken: { texture: { src: token } } } : {}),
       flags: { [MODULE]: { creature: id, ...(description ? { bookDescription: { version: 2, html: description } } : {}) } },
       system: {
         toughness: { value: toughness, max: toughness },
@@ -329,7 +343,7 @@ async function createMonsters(pack, book, creatures, artwork, baseCreatures = []
   return { added, illustrated: actorUpdates.filter(update => update.img).length, updatedActions, updatedDescriptions };
 }
 
-async function createItems(pack, book, items, artwork) {
+async function createItems(pack, book, items, category, artwork) {
   const core = book.key === "core";
   const entries = await pack.getIndex({ fields: ["img", "type", `flags.${MODULE}.item`] });
   const existing = new Map(entries.map(entry => [entry.flags?.[MODULE]?.item, entry]));
@@ -340,10 +354,11 @@ async function createItems(pack, book, items, artwork) {
     const id = `${core ? "" : "adventure:"}${item.page}:${item.type}:${item.name}`;
     const entry = existing.get(id) ?? entries.find(row => !row.flags?.[MODULE]?.item &&
       row.name.toLowerCase() === item.name.toLowerCase());
-    const defaultImage = !entry?.img || entry.img === pack.documentClass.DEFAULT_ICON;
-    const img = artwork && (!entry || defaultImage) ? await artwork(item) : undefined;
+    const canSetImage = isManagedArtwork(entry?.img, `${storage()}/item-art`, pack.documentClass.DEFAULT_ICON,
+      CONFIG.DOOMSONG.ITEM_ICONS?.[entry?.type]);
+    const img = canSetImage ? itemCatalogIcon(category, item.name) ?? await artwork?.(item) : undefined;
     if (entry) {
-      if (img) imageUpdates.push({ _id: entry._id, img });
+      if (img && img !== entry.img) imageUpdates.push({ _id: entry._id, img });
       continue;
     }
     if (item.folder && !folders.has(item.folder)) {
@@ -462,9 +477,9 @@ async function prepareCampaignCalendar(pdf) {
   return messages;
 }
 
-async function importCatalogArt(pdfs, keys) {
+async function importCatalogArt(pdfs, keys, ops) {
   try {
-    return await prepareCatalogBanners(MODULE, `${storage()}/catalog-banners`, pdfs, keys);
+    return await prepareCatalogBanners(MODULE, `${storage()}/catalog-banners`, pdfs, keys, ops);
   } catch (error) {
     console.warn(MODULE, error);
     return ["catalog banners"];
@@ -482,15 +497,15 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks,
   }
   const results = [];
   const artwork = createArtworkStore(corePDF, `${storage()}/item-art`);
-  const portraits = createBestiaryArtworkStore(corePDF, `${storage()}/bestiary-art`);
+  const portraits = createBestiaryArtworkStore(corePDF, `${storage()}/bestiary-art`, `${storage()}/bestiary-tokens`, pdfjs.OPS);
   const campaignPortraits = createCampaignPortraitStore(adventurePDF, `${storage()}/campaign-portraits`);
   for (const [key, definition] of Object.entries(CORE_PACKS)) {
     status.textContent = `Importing ${definition.label}…`;
     const pack = await getPack(key);
     let added = 0;
     if (data.coreItems[key]) {
-      const first = await createItems(pack, core, data.coreItems[key], key in ITEM_PACKS ? artwork : undefined);
-      const second = await createItems(pack, adventure, data.adventureItems[key] ?? []);
+      const first = await createItems(pack, core, data.coreItems[key], key, key in ITEM_PACKS ? artwork : undefined);
+      const second = await createItems(pack, adventure, data.adventureItems[key] ?? [], key);
       added = first.added + second.added;
     } else if (key === "heresy") {
       added = await createHeresyJournal(pack, corePDF, core, "The Traitor Gods", data.heresy, extract);
@@ -517,7 +532,7 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks,
   }
   await applyCatalogViewOrder();
   status.textContent = "Extracting compendium banners…";
-  const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF });
+  const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF }, undefined, pdfjs.OPS);
   if (missingArt.length) results.push(`Artwork could not be saved for ${missingArt.join(", ")}. Rerun the import to retry.`);
   results.push(...await prepareCampaignCalendar(adventurePDF));
   status.textContent = "Preparing guild presets…";

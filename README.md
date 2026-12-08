@@ -17,7 +17,9 @@ For PDFs with missing or altered bookmarks, enable **Skip PDF bookmark checks** 
 
 Enable **Skip content that fails to extract** to keep importing when a PDF section is unreadable. The importer lists what it skipped at the end. Some sections, such as a set of item entries that shares a layout, are checked and skipped together. Errors opening or uploading a source PDF or writing a compendium still stop the affected import.
 
-The core PDF is stored in the world or read from the server path you select. A local adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Server PDFs are read in place, and access to their URLs follows your Foundry storage permissions. The adventure links in the importer open the floating reader for the GM. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
+The core PDF is stored in the world or read from the server path you select. A local adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Server PDFs are read in place, and access to their URLs follows your Foundry storage permissions. The adventure links in the importer open the floating reader for the GM.
+
+The importer uses the reference catalog’s built-in Foundry icons for matching entries and roll results. It builds the compendium banners, Bestiary portraits, framed map tokens, and welcome scene from the supplied PDFs and saves the images in the world’s data folder. Some compositions are approximations of the published digital artwork. Rerun **Import Doomsong** to refresh earlier importer artwork and fill missing icons. Existing custom artwork is preserved.
 
 ## Compendium layout
 

@@ -1,45 +1,122 @@
+import { bestiaryArtReference, bestiaryCrops } from "./bestiary-art.mjs";
 import { catalogPackName } from "./core-catalog.mjs";
-import { openWebPStore, renderSceneImages } from "./scene-assets.mjs";
+import { clearOutsidePaper, renderPDFCrop } from "./pdf-artwork.mjs";
+import { encodeScene, encodeWebP, openWebPStore } from "./scene-assets.mjs";
 
 export const catalogBannerSetting = "catalogBanners";
 
-// Crop bounds on 213 × 300 page previews. The Plaguescape crops use the right
-// half of the two-page map, which contains the Adram's Wode illustration.
-const bannerCrops = {
-  equipment: ["core", 126, 27, 38, 193, 104],
-  traits: ["core", 132, 26, 32, 188, 99],
-  conditions: ["core", 136, 106, 80, 196, 127],
-  abilities: ["core", 138, 23, 39, 192, 97],
-  occult: ["core", 168, 24, 42, 194, 99],
-  heresy: ["core", 219, 12, 14, 207, 87],
-  tables: ["core", 126, 77, 198, 189, 240],
-  bestiary: ["core", 219, 5, 98, 210, 174],
-  scenes: ["adventure", 51, 24, 15, 195, 80],
-  adventures: ["adventure", 51, 20, 91, 190, 154]
+const marked = [35, 81, 30, 167, 112];
+const logo = [3, 4, 32, 241, 306];
+const arrangements = {
+  equipment: [["militia", 366, 183, true], ["brute", 541, 185], ["rider", 669, 190]],
+  traits: [["ylfe-lord", 370, 178], ["ylfe-trickster", 483, 191], ["ylfe-hunter", 621, 180]],
+  conditions: [["husk", 491, 183], ["lythe", 571, 187], ["mannekin", 647, 177]],
+  abilities: [["duellist", 504, 183], ["templar", 599, 191], ["archer", 695, 182]],
+  occult: [["ylfe-lord", 572, 180], ["opiri-alect", 685, 188]],
+  heresy: [["husk", 623, 171], ["lythe", 695, 187]],
+  tables: [[marked, 647, 187]],
+  bestiary: [["goutspawn", 230, 165], ["bautenlobbe", 493, 189], ["hyrne", 651, 178]],
+  scenes: [],
+  adventures: []
 };
 
-export async function prepareCatalogBanners(moduleId, directory, pdfs, keys = Object.keys(bannerCrops)) {
+export function renderWelcomeScene(pdf, width, height) {
+  return encodeScene(width, height, async canvas => {
+    const context = canvas.getContext("2d");
+    context.save();
+    context.scale(width / 2, height / 2);
+    const parchment = context.createRadialGradient(1, 1, 0.37, 1, 1, 1.4);
+    parchment.addColorStop(0, "#f3ead4");
+    parchment.addColorStop(0.50, "#e8dbc4");
+    parchment.addColorStop(1, "#5a4739");
+    context.fillStyle = parchment;
+    context.fillRect(0, 0, 2, 2);
+    context.restore();
+    const crop = await renderPDFCrop(pdf, logo, { ...bestiaryArtReference, transparent: true }, height);
+    try {
+      context.globalCompositeOperation = "multiply";
+      const artWidth = crop.width * 1.25;
+      context.drawImage(crop, (width - artWidth) / 2, 0, artWidth, height);
+    } finally {
+      crop.width = crop.height = 0;
+    }
+  });
+}
+
+async function renderBanner(pdf, key, ops) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 800;
+  canvas.height = 200;
+  const context = canvas.getContext("2d");
+  try {
+    const background = context.createLinearGradient(0, 0, canvas.width, 0);
+    background.addColorStop(0, "#19130f");
+    background.addColorStop(0.36, "#231510");
+    background.addColorStop(1, "#43140e");
+    context.fillStyle = background;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    if (key === "scenes") {
+      const crop = await renderPDFCrop(pdf, [3, 29, 53, 241, 163], bestiaryArtReference, 800);
+      try {
+        context.globalAlpha = 0.48;
+        context.globalCompositeOperation = "screen";
+        context.drawImage(crop, -78, -180, 878, 420);
+        context.globalCompositeOperation = "source-over";
+        context.globalAlpha = 1;
+        const shade = context.createLinearGradient(0, 0, 800, 0);
+        shade.addColorStop(0, "#19130fd9");
+        shade.addColorStop(0.62, "#19130f14");
+        shade.addColorStop(1, "#25150e80");
+        context.fillStyle = shade;
+        context.fillRect(0, 0, 800, 200);
+      } finally {
+        crop.width = crop.height = 0;
+      }
+    }
+    for (const [source, left, height, keepPaper] of arrangements[key]) {
+      const bounds = typeof source === "string" ? bestiaryCrops[source] : source;
+      const crop = await renderPDFCrop(pdf, bounds, { ...bestiaryArtReference, ops, transparent: !keepPaper }, 380);
+      try {
+        if (!keepPaper) clearOutsidePaper(crop);
+        const scale = Math.min(height / crop.height, (800 - left) / crop.width);
+        context.drawImage(crop, left, 200 - crop.height * scale, crop.width * scale, crop.height * scale);
+      } finally {
+        crop.width = crop.height = 0;
+      }
+    }
+    return await encodeWebP(canvas);
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
+async function renderAdventureBanner(pdf) {
+  const crop = await renderPDFCrop(pdf, [51, 20, 91, 190, 154], { width: 213, height: 300 }, 768);
+  try {
+    return await encodeWebP(crop);
+  } finally {
+    crop.width = crop.height = 0;
+  }
+}
+
+export async function prepareCatalogBanners(moduleId, directory, pdfs, keys = Object.keys(arrangements), ops) {
   const banners = { ...game.settings.get(moduleId, catalogBannerSetting) };
   const save = await openWebPStore(directory);
   const failed = [];
   let changed = false;
   for (const key of keys) {
-    if (banners[key] || !Object.hasOwn(bannerCrops, key)) continue;
+    if (!Object.hasOwn(arrangements, key)) continue;
     const pack = game.packs.get(`world.${catalogPackName(key)}`);
     if (!pack || pack.metadata.banner !== undefined) continue;
-    const [book, number, left, top, right, bottom] = bannerCrops[key];
-    if (!pdfs[book]) continue;
+    const prior = banners[key];
+    const old = [`${directory}/${key}.webp`, `${directory}/adventures-fallback.webp`];
+    if (prior && !old.includes(prior.replace(/^\//, ""))) continue;
+    if (!pdfs.core && (key !== "adventures" || !pdfs.adventure || prior)) continue;
+    const artworkKey = key === "adventures" ? "scenes" : key;
     try {
-      banners[key] = await save(key, async () => {
-        const page = await pdfs[book].getPage(number);
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: 768 / ((right - left) * base.width / 213) });
-        const { image } = await renderSceneImages(page, viewport, {
-          width: 768, height: Math.round((bottom - top) * viewport.height / 300),
-          x: left * viewport.width / 213, y: top * viewport.height / 300
-        });
-        return image;
-      });
+      banners[key] = pdfs.core
+        ? await save(`catalog-${artworkKey}`, () => renderBanner(pdfs.core, artworkKey, ops))
+        : await save("adventures-fallback", () => renderAdventureBanner(pdfs.adventure));
       changed = true;
     } catch (error) {
       console.warn(moduleId, `Could not prepare the ${key} banner.`, error);

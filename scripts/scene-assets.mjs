@@ -17,14 +17,14 @@ export function gridlessScene(asset, name) {
   };
 }
 
-function encodeWebP(canvas) {
+export function encodeWebP(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(blob => {
     if (blob?.type === "image/webp") resolve(blob);
     else reject(new Error("Could not encode the scene map as WebP."));
   }, "image/webp", 0.94));
 }
 
-async function encodeScene(width, height, render) {
+export async function encodeScene(width, height, render) {
   const canvas = document.createElement("canvas");
   const thumbnail = document.createElement("canvas");
   try {
