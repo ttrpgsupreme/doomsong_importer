@@ -1,6 +1,5 @@
 import { positionedLines, positionedText, readBookRuns } from "./book-tables.mjs";
 import { escapeHTML } from "./pdf-text.mjs";
-import { withPDF } from "./pdf-source.mjs";
 
 const MODULE = "doomsong_importer";
 const EXTENSION = "doomsong-pdf-guilds";
@@ -142,8 +141,8 @@ export async function importGuildPresets(corePDF, adventurePDF, equipment) {
   return presets.length;
 }
 
-export async function importGuildContract(file) {
+export async function importGuildContract(pdf) {
   if (!globalThis.doomsong?.extensions?.guildPresets) throw new Error("This Doomsong system version does not support guild presets.");
-  const contract = await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, readGuildContract);
+  const contract = await readGuildContract(pdf);
   await saveGuildData({ contract });
 }

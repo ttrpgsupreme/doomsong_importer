@@ -1,5 +1,4 @@
 import { positionedLines, positionedText, readBookRuns } from "./book-tables.mjs";
-import { withPDF } from "./pdf-source.mjs";
 
 const MODULE = "doomsong_importer";
 const SETTING = "calendarContent";
@@ -130,9 +129,9 @@ async function saveCalendar(content) {
   await refreshing;
 }
 
-export async function importNativeCalendar(file) {
+export async function importNativeCalendar(pdf) {
   if (!globalThis.doomsong?.extensions) throw new Error("This Doomsong system version does not support calendar extensions.");
-  await saveCalendar(await withPDF({ data: new Uint8Array(await file.arrayBuffer()) }, readPainymeCalendar));
+  await saveCalendar(await readPainymeCalendar(pdf));
 }
 
 export async function importCampaignSchedule(pdf) {

@@ -10,14 +10,14 @@ A Foundry VTT v14+ importer for the `doomsong-rpg` system. It builds the Doomson
 
 1. In Foundry Setup, open **Add-on Modules → Install Module** and paste the [release manifest](https://github.com/ttrpgsupreme/doomsong_importer/releases/latest/download/module.json) into **Manifest URL**.
 2. Enable **Doomsong Importer** in a `doomsong-rpg` world. Go to **Configure Settings → Module Settings → Doomsong Import**.
-3. Under **Source PDFs**, select both books and click **Import Doomsong**. For a core PDF already on the server, expand **Use a PDF from Foundry storage** in the core rulebook row. The importer validates the books by their bookmarks and reads their published layouts.
+3. Under **Source PDFs**, select both books and click **Import Doomsong**. For any PDF already on the server, expand **Use a PDF from Foundry storage** in its row, then click **Browse Files** or enter its data path. The importer validates the books by their bookmarks and reads their published layouts.
 4. Open **Compendium Packs → Doomsong**. Run the import again to restore missing entries. The importer preserves existing documents and their links.
 
 For PDFs with missing or altered bookmarks, enable **Skip PDF bookmark checks** before importing. The importer still relies on the books’ printed layouts, including the adventure map pages.
 
 Enable **Skip content that fails to extract** to keep importing when a PDF section is unreadable. The importer lists what it skipped at the end. Some sections, such as a set of item entries that shares a layout, are checked and skipped together. Errors opening or uploading a source PDF or writing a compendium still stop the affected import.
 
-The core PDF is stored in the world or read from the server path you select. Anyone with its Foundry file URL can open it. The adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Source links open the relevant page in Foundry’s floating PDF reader. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
+The core PDF is stored in the world or read from the server path you select. A local adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Server PDFs are read in place, and access to their URLs follows your Foundry storage permissions. The adventure links in the importer open the floating reader for the GM. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
 
 ## Compendium layout
 
