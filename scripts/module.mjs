@@ -12,6 +12,7 @@ import {
 import { readAdventureContents, readContents, readUnbookmarkedAdventureLocations } from "./contents.mjs";
 import { catalogPackName, hasCatalogFolderOrder, organizeCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
 import { readCreatureMotives, CORE_MOTIVES, ADVENTURE_MOTIVES } from "./creature-motives.mjs";
+import { createExtractionPolicy } from "./extraction.mjs";
 import { guildPresetSetting, importGuildContract, importGuildPresets, registerGuildPresets } from "./guild-presets.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { importNativeLifePaths, registerNativeLifePaths } from "./native-life-paths.mjs";
@@ -185,29 +186,36 @@ async function journalContent(pdf, book, start, end = start + 1) {
   return formatJournalHTML(content);
 }
 
-async function createHeresyJournal(pack, pdf, book, name, contents) {
+async function createHeresyJournal(pack, pdf, book, name, contents, extract) {
   if ((await pack.getIndex()).some(entry => entry.name === name)) return 0;
-  const pages = [];
-  for (const [order, { title, page, end }] of contents.entries()) {
-    pages.push({
-      name: title, sort: (order + 1) * CONST.SORT_INTEGER_DENSITY, type: "text",
-      text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: await journalContent(pdf, book, page, end) }
-    });
-  }
+  const pages = await extract(name, async () => {
+    const result = [];
+    for (const [order, { title, page, end }] of contents.entries()) {
+      result.push({
+        name: title, sort: (order + 1) * CONST.SORT_INTEGER_DENSITY, type: "text",
+        text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML, content: await journalContent(pdf, book, page, end) }
+      });
+    }
+    return result;
+  });
+  if (!pages?.length) return 0;
   await pack.documentClass.create({ name, pages }, { pack: pack.collection });
   return 1;
 }
 
-async function createCoreScene(pack, pdf) {
+async function createCoreScene(pack, pdf, extract) {
   const index = await pack.getIndex();
   if (index.some(entry => entry.name === "Doomsong")) return 0;
   const save = await openSceneAssetStore(`${storage()}/core-scene`);
-  const page = await pdf.getPage(1);
-  const base = page.getViewport({ scale: 1 });
   const width = 2560, height = 1440;
-  const viewport = page.getViewport({ scale: width / (base.width * .36) });
-  const crop = { width, height, x: viewport.width * .54, y: viewport.height * .2 };
-  const asset = await save("welcome-cover", () => renderSceneImages(page, viewport, crop));
+  const asset = await save("welcome-cover", () => extract("Welcome scene artwork", async () => {
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: width / (base.width * .36) });
+    const crop = { width, height, x: viewport.width * .54, y: viewport.height * .2 };
+    return renderSceneImages(page, viewport, crop);
+  }));
+  if (!asset.src || !asset.thumb) return 0;
   const scene = gridlessScene({ ...asset, width, height }, "Doomsong");
   scene.levels[0].background.color = "#1e0e0b";
   await pack.documentClass.create({ ...scene, navName: "Welcome", environment: { cycle: false } }, { pack: pack.collection });
@@ -373,31 +381,40 @@ function sourceFields(key, { title, saved, hint = "", action = "", extra = "" })
   </section>`;
 }
 
-async function readCatalog(corePDF, adventurePDF, pdfjs) {
+async function readCatalog(corePDF, adventurePDF, pdfjs, extract) {
   const campaign = campaignSource(adventurePDF);
-  const coreBestiary = await readCreatureMotives(corePDF, CORE_MOTIVES, await readBestiary(corePDF));
-  const adventureBestiary = await readCreatureMotives(adventurePDF, ADVENTURE_MOTIVES,
-    await readCampaignBestiary(adventurePDF, pdfjs, campaign));
-  const { conditions, treatments } = await readCampaignConditions(campaign);
-  const magic = await readCampaignMagic(adventurePDF, campaign);
+  const coreActors = await extract("core Bestiary", () => readBestiary(corePDF, extract)) ?? [];
+  const adventureActors = await extract("campaign Bestiary", () => readCampaignBestiary(adventurePDF, pdfjs, campaign)) ?? [];
+  const coreBestiary = await extract("core creature descriptions and motives", () =>
+    readCreatureMotives(corePDF, CORE_MOTIVES, coreActors)) ?? coreActors;
+  const adventureBestiary = await extract("campaign creature descriptions and motives", () =>
+    readCreatureMotives(adventurePDF, ADVENTURE_MOTIVES, adventureActors)) ?? adventureActors;
+  const { conditions, treatments } = await extract("campaign diseases and treatments", () => readCampaignConditions(campaign)) ??
+    { conditions: [], treatments: [] };
+  const magic = await extract("campaign abilities", () => readCampaignMagic(adventurePDF, campaign)) ?? {};
+  const coreItems = {};
+  for (const [key, label] of Object.entries(ITEM_PACKS)) {
+    coreItems[key] = await extract(`core ${label}`, () => readItems(corePDF, key)) ?? [];
+  }
+  coreItems.traits = await extract("core Traits", () => readTraits(corePDF)) ?? [];
+  coreItems.conditions = await extract("core Conditions & Injuries", () => readConditions(corePDF)) ?? [];
   return {
-    coreItems: {
-      equipment: await readItems(corePDF, "equipment"), abilities: await readItems(corePDF, "abilities"),
-      occult: await readItems(corePDF, "occult"), traits: await readTraits(corePDF), conditions: await readConditions(corePDF)
-    },
-    adventureItems: { equipment: await readCampaignEquipment(adventurePDF, campaign), conditions, ...magic },
-    coreTables: await readReferenceTables(corePDF), adventureTables: await readCampaignTables(campaign, treatments),
-    coreBestiary, adventureBestiary, heresy: await readHeresyPages(corePDF)
+    coreItems,
+    adventureItems: { equipment: await extract("campaign Equipment", () => readCampaignEquipment(adventurePDF, campaign)) ?? [],
+      conditions, ...magic },
+    coreTables: await readReferenceTables(corePDF, extract), adventureTables: await readCampaignTables(campaign, treatments, extract),
+    coreBestiary, adventureBestiary, heresy: await extract("core heresy headings", () => readHeresyPages(corePDF)) ?? []
   };
 }
 
-async function prepareCampaignMap(pack, pdf, book, status, skipBookmarks) {
-  const contents = skipBookmarks || book.skipBookmarks
-    ? await readUnbookmarkedAdventureLocations(pdf)
-    : book.contents?.length ? book.contents : await readAdventureContents(pdf);
+async function prepareCampaignMap(pack, pdf, book, status, skipBookmarks, extract) {
+  const contents = await extract("Plaguescape location index", () => skipBookmarks || book.skipBookmarks
+    ? readUnbookmarkedAdventureLocations(pdf)
+    : book.contents?.length ? book.contents : readAdventureContents(pdf));
+  const description = await extract("Plaguescape Adventure description", () => journalContent(pdf, book, 48));
   return createCampaignAdventure(pack, pdf, contents, `${storage()}/campaign-adventure`,
-    (page, title) => readerLink(book.path, page, title), await journalContent(pdf, book, 48),
-    text => { status.textContent = text; });
+    (page, title) => readerLink(book.path, page, title), description ?? "",
+    text => { status.textContent = text; }, extract);
 }
 
 async function prepareCampaignCalendar(pdf) {
@@ -430,10 +447,10 @@ async function importCatalogArt(pdfs, keys) {
   }
 }
 
-async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks) {
+async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks, extract) {
   const core = source("core"), adventure = source("adventure");
   status.textContent = "Reading both books…";
-  const data = await readCatalog(corePDF, adventurePDF, pdfjs);
+  const data = await readCatalog(corePDF, adventurePDF, pdfjs, extract);
   // Check collisions and locks before creating any compendium.
   for (const { name, label, type } of Object.values(CORE_PACKS)) {
     const pack = game.packs.get(`world.${name}`);
@@ -452,10 +469,10 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks)
       const second = await createItems(pack, adventure, data.adventureItems[key] ?? []);
       added = first.added + second.added;
     } else if (key === "heresy") {
-      added = await createHeresyJournal(pack, corePDF, core, "The Traitor Gods", data.heresy);
+      added = await createHeresyJournal(pack, corePDF, core, "The Traitor Gods", data.heresy, extract);
       added += await createHeresyJournal(pack, adventurePDF, adventure, "The Lamentide Pestilence", [
         { title: "The Lamentide Pestilence", page: 42, end: 44 }, { title: "Diseases", page: 44, end: 46 }
-      ]);
+      ], extract);
     } else if (key === "tables") {
       const progress = text => { status.textContent = text; };
       const first = await createBookTables(pack, data.coreTables, MODULE, "core", bookReference, progress,
@@ -466,9 +483,9 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks)
       added = (await createMonsters(pack, core, data.coreBestiary, portraits)).added;
       added += (await createMonsters(pack, adventure, data.adventureBestiary, campaignPortraits, data.coreBestiary)).added;
     } else if (key === "scenes") {
-      added = await createCoreScene(pack, corePDF);
+      added = await createCoreScene(pack, corePDF, extract);
     } else if (key === "adventures") {
-      const prepared = await prepareCampaignMap(pack, adventurePDF, adventure, status, skipBookmarks);
+      const prepared = await prepareCampaignMap(pack, adventurePDF, adventure, status, skipBookmarks, extract);
       results.push(`${definition.label} · ${prepared.adventures} added, ${prepared.maps} location maps added`);
       continue;
     }
@@ -570,6 +587,10 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         <input type="checkbox" name="skipBookmarks" aria-describedby="doomsong-import-bookmark-hint"> Skip PDF bookmark checks
       </label>
       <p class="doomsong-import-hint" id="doomsong-import-bookmark-hint">Try the rulebook and adventure import using their printed layouts.</p>
+      <label class="doomsong-import-checkbox">
+        <input type="checkbox" name="skipExtractionFailures"> Skip content that fails to extract
+      </label>
+      <p class="doomsong-import-hint">Continue with readable content and list skipped sections when finished.</p>
     </div></div>`;
     this.element.querySelector(".form-footer").insertAdjacentHTML("afterbegin",
       '<p class="doomsong-import-status" role="status"></p>');
@@ -667,6 +688,9 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     if (mapOnly ? !this.hasAdventureSource(inputs.adventure) : !this.canImport(inputs)) return;
     const { core, adventure, server } = inputs;
     const skipBookmarks = this.element.querySelector('[name="skipBookmarks"]').checked;
+    const skipExtractionFailures = this.element.querySelector('[name="skipExtractionFailures"]').checked;
+    const skipped = [];
+    const extract = createExtractionPolicy(skipExtractionFailures, skipped);
     const adventureFile = adventure.files[0];
     importing = true;
     this.updateControls();
@@ -687,30 +711,35 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         const pack = await getPack("adventures");
         const messages = [];
         const missingArt = await withPDF({ url: adventureURL }, async pdf => {
-          await prepareCampaignMap(pack, pdf, source("adventure"), status, skipBookmarks);
+          await prepareCampaignMap(pack, pdf, source("adventure"), status, skipBookmarks, extract);
           messages.push(...await prepareCampaignCalendar(pdf));
           return importCatalogArt({ adventure: pdf }, ["adventures"]);
         });
-        if (missingArt.length) ui.notifications.warn("The map is ready. Could not save its compendium banner.");
+        if (missingArt.length) messages.push("Could not save the Adventures compendium banner.");
         const entry = (await pack.getIndex()).find(entry => entry.name === "The Plaguescape");
-        const document = await pack.getDocument(entry._id);
-        await document.sheet.render({ force: true });
+        if (entry) {
+          const document = await pack.getDocument(entry._id);
+          await document.sheet.render({ force: true });
+          messages.unshift("Use Import Adventure to add the overview, location maps, and linked journal.");
+        } else messages.unshift("The Plaguescape Adventure could not be created.");
         adventure.value = "";
-        status.textContent = ["Use Import Adventure to add the overview, location maps, and linked journal.", ...messages].join("\n");
+        status.textContent = [...messages, ...skipped].join("\n");
+        if (skipped.length) ui.notifications.warn("Some content was skipped. See the importer for details.");
         return;
       }
       const coreURL = pdfURL(source("core").path).href;
       const summary = await withPDF({ url: coreURL }, corePDF =>
         withPDF({ url: adventureURL, isOffscreenCanvasSupported: false, isImageDecoderSupported: false },
-          (adventurePDF, pdfjs) => writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks)));
+          (adventurePDF, pdfjs) => writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks, extract)));
       core.value = "";
       adventure.value = "";
       server.value = "";
-      status.textContent = summary;
-      ui.notifications.info("Doomsong compendium import complete.");
+      status.textContent = [summary, ...skipped].join("\n");
+      if (skipped.length) ui.notifications.warn("Import finished with skipped content. See the importer for details.");
+      else ui.notifications.info("Doomsong compendium import complete.");
     } catch (error) {
       console.error(MODULE, error);
-      status.textContent = error.message;
+      status.textContent = [error.message, ...skipped].join("\n");
       ui.notifications.error(error.message);
     } finally {
       importing = false;

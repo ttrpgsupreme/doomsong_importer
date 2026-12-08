@@ -107,7 +107,7 @@ export async function openSceneAssetStore(directory) {
   return async (stem, render) => {
     let rendered;
     const assets = () => rendered ??= render();
-    return { src: await save(stem, async () => (await assets()).image),
-      thumb: await save(`${stem}-thumb`, async () => (await assets()).thumb) };
+    return { src: await save(stem, async () => (await assets())?.image),
+      thumb: await save(`${stem}-thumb`, async () => (await assets())?.thumb) };
   };
 }

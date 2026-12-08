@@ -1,3 +1,4 @@
+import { readStrictly } from "./extraction.mjs";
 import { readAdventureActors, readRelics } from "./adventure-content.mjs";
 import { positionedLines, positionedText, randomLoot, readBookRuns } from "./book-tables.mjs";
 import { readAdventureAbilities } from "./items.mjs";
@@ -133,39 +134,49 @@ export async function readCampaignConditions(read) {
   return { conditions, treatments };
 }
 
-export async function readCampaignTables(read, treatments) {
+export async function readCampaignTables(read, treatments, extract = readStrictly) {
   const tables = [];
-  const loot = randomLoot(await read(339)).filter(row => Math.floor(row.range[0] / 100) % 2 === 1).map(row => {
-    const [roll] = row.range;
-    const tens = Math.floor(roll % 100 / 10), units = roll % 10, column = Math.floor(roll / 200) + 1;
-    const result = (tens - 1) * 18 + (units - 1) * 3 + column;
-    return { ...row, range: [result, result] };
+  const add = async (label, readTable) => {
+    const result = await extract(label, readTable);
+    if (result) tables.push(result);
+  };
+  await add("Random Loot table", async () => {
+    const loot = randomLoot(await read(339)).filter(row => Math.floor(row.range[0] / 100) % 2 === 1).map(row => {
+      const [roll] = row.range;
+      const tens = Math.floor(roll % 100 / 10), units = roll % 10, column = Math.floor(roll / 200) + 1;
+      const result = (tens - 1) * 18 + (units - 1) * 3 + column;
+      return { ...row, range: [result, result] };
+    });
+    return table("Random Loot", 339, campaign, loot, "(1d6 - 1) * 18 + (1d6 - 1) * 3 + 1d3");
   });
-  tables.push(table("Random Loot", 339, campaign, loot, "(1d6 - 1) * 18 + (1d6 - 1) * 3 + 1d3"));
-  tables.push(table("Guild Duties", 69, campaign, sixRows(await read(69), { marker: 56, left: 80, right: 440, ceiling: 245 })));
+  await add("Guild Duties table", async () =>
+    table("Guild Duties", 69, campaign, sixRows(await read(69), { marker: 56, left: 80, right: 440, ceiling: 245 })));
   tables.push(...treatments);
   const encounters = "Plaguescape Encounters";
   for (const [name, page] of [...encounterPages, ["Wycce", 263], ["Aging", 243]]) {
-    const rightColumn = name === "Aging";
-    const rows = sixRows(await read(page), { marker: rightColumn ? 251 : 56, left: rightColumn ? 275 : 78,
-      right: 441, ceiling: name === "Wycce" ? 219 : 610 });
-    tables.push(table(name === "Aging" ? name : `${name} Encounters`, page,
-      name === "Aging" ? campaign : encounters, rows));
+    await add(`${name} table on PDF page ${page}`, async () => {
+      const rightColumn = name === "Aging";
+      const rows = sixRows(await read(page), { marker: rightColumn ? 251 : 56, left: rightColumn ? 275 : 78,
+        right: 441, ceiling: name === "Wycce" ? 219 : 610 });
+      return table(name === "Aging" ? name : `${name} Encounters`, page, name === "Aging" ? campaign : encounters, rows);
+    });
   }
-  const denizens = [];
-  for (const page of [262, 263]) {
-    const runs = await read(page);
-    const dice = runs.filter(run => run.x >= 55 && run.x < 74 && run.height >= 8.5 && /^[1-6]{2}$/.test(run.text))
-      .sort((a, b) => b.y - a.y);
-    for (const [index, run] of dice.entries()) {
-      const high = index ? (dice[index - 1].y + run.y) / 2 : run.y + 13;
-      const low = index + 1 < dice.length ? (dice[index + 1].y + run.y) / 2 : run.y - 15;
-      const text = regionText(runs, 75, 440, low + .01, high, 4.2, 8);
-      denizens.push({ range: [Number(run.text), Number(run.text)], text, label: text.split(/\.(?: |$)/)[0] });
+  await add("Denizen Encounters table", async () => {
+    const denizens = [];
+    for (const page of [262, 263]) {
+      const runs = await read(page);
+      const dice = runs.filter(run => run.x >= 55 && run.x < 74 && run.height >= 8.5 && /^[1-6]{2}$/.test(run.text))
+        .sort((a, b) => b.y - a.y);
+      for (const [index, run] of dice.entries()) {
+        const high = index ? (dice[index - 1].y + run.y) / 2 : run.y + 13;
+        const low = index + 1 < dice.length ? (dice[index + 1].y + run.y) / 2 : run.y - 15;
+        const text = regionText(runs, 75, 440, low + .01, high, 4.2, 8);
+        denizens.push({ range: [Number(run.text), Number(run.text)], text, label: text.split(/\.(?: |$)/)[0] });
+      }
     }
-  }
-  if (denizens.length !== 36) throw new Error("Could not verify the Denizen Encounters roll ranges.");
-  tables.push(table("Denizen Encounters", 262, encounters, denizens, "1d6 * 10 + 1d6"));
+    if (denizens.length !== 36) throw new Error("Could not verify the Denizen Encounters roll ranges.");
+    return table("Denizen Encounters", 262, encounters, denizens, "1d6 * 10 + 1d6");
+  });
   return tables;
 }
 

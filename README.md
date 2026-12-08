@@ -15,6 +15,8 @@ A Foundry VTT v14+ importer for the `doomsong-rpg` system. It builds the Doomson
 
 For PDFs with missing or altered bookmarks, enable **Skip PDF bookmark checks** before importing. The importer still relies on the books’ printed layouts, including the adventure map pages.
 
+Enable **Skip content that fails to extract** to keep importing when a PDF section is unreadable. The importer lists what it skipped at the end. Some sections, such as a set of item entries that shares a layout, are checked and skipped together. Errors opening or uploading a source PDF or writing a compendium still stop the affected import.
+
 The core PDF is stored in the world or read from the server path you select. Anyone with its Foundry file URL can open it. The adventure PDF stays in the GM’s browser storage and must be selected again in another browser or account. Source links open the relevant page in Foundry’s floating PDF reader. The importer crops compendium banners and selected item and NPC artwork from the PDFs and saves those images in the world’s data folder. Reruns fill missing art and preserve custom banners and portraits.
 
 ## Compendium layout

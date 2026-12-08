@@ -1,3 +1,4 @@
+import { readStrictly } from "./extraction.mjs";
 import { cleanText, joinRuns, textRuns } from "./pdf-text.mjs";
 
 export const BESTIARY = "Doomsong Bestiary";
@@ -217,26 +218,34 @@ export function coreBestiaryName(name) {
   }[name] ?? name;
 }
 
-export async function readBestiary(pdf) {
+export async function readBestiary(pdf, extract = readStrictly) {
   const result = [];
   const pages = [...Object.keys(blocks).map(Number), 230, 231, 279].sort((a, b) => a - b);
   for (const number of pages) {
-    const page = await pdf.getPage(number);
-    try {
-      const runs = textRuns(await page.getTextContent());
-      result.push(...(blocks[number] ? fullBlocks(runs, number) : tableActors(runs, number)));
-    } finally {
-      page.cleanup();
-    }
+    const creatures = await extract(`core Bestiary PDF page ${number}`, async () => {
+      const page = await pdf.getPage(number);
+      try {
+        const runs = textRuns(await page.getTextContent());
+        return blocks[number] ? fullBlocks(runs, number) : tableActors(runs, number);
+      } finally {
+        page.cleanup();
+      }
+    });
+    if (creatures) result.push(...creatures);
   }
-  return result.map(creature => {
-    const levels = traitLevels[creature.name];
-    if (levels && levels.length !== creature.traits.length) {
-      throw new Error(`The trait count for ${creature.name} did not match the core rulebook.`);
-    }
-    return {
-      ...creature,
-      traits: creature.traits.map((text, index) => ({ text, level: Number(levels?.[index] ?? 0), notes: "" }))
-    };
-  });
+  const verified = [];
+  for (const creature of result) {
+    const entry = await extract(creature.name, () => {
+      const levels = traitLevels[creature.name];
+      if (levels && levels.length !== creature.traits.length) {
+        throw new Error(`The trait count for ${creature.name} did not match the core rulebook.`);
+      }
+      return {
+        ...creature,
+        traits: creature.traits.map((text, index) => ({ text, level: Number(levels?.[index] ?? 0), notes: "" }))
+      };
+    });
+    if (entry) verified.push(entry);
+  }
+  return verified;
 }

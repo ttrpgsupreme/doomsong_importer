@@ -67,7 +67,7 @@ export async function updateCampaignAdventurePins(pack, entry) {
   return added;
 }
 
-export async function createCampaignAdventure(pack, pdf, contents, directory, link, description, progress) {
+export async function createCampaignAdventure(pack, pdf, contents, directory, link, description, progress, extract) {
   const name = title;
   const entry = (await pack.getIndex()).find(row => row.name === name);
   const save = await openSceneAssetStore(directory);
@@ -77,7 +77,7 @@ export async function createCampaignAdventure(pack, pdf, contents, directory, li
     const overview = data.scenes.find(scene => scene.name === name);
     const guide = data.journal.find(journal => journal.name === name);
     if (!overview?.folder || !guide) throw new Error("The Plaguescape Adventure is missing its overview scene or journal.");
-    const maps = await addCampaignLocationScenes(pdf, contents, save, data, overview.folder, progress);
+    const maps = await addCampaignLocationScenes(pdf, contents, save, data, overview.folder, progress, extract);
     const notes = addMapNotes(overview, guide);
     const links = linkLocationMaps(data.scenes, guide);
     if (maps || notes || links) await adventure.update({
@@ -88,7 +88,9 @@ export async function createCampaignAdventure(pack, pdf, contents, directory, li
     return { adventures: 0, maps };
   }
   const width = mapWidth, height = mapHeight;
-  const map = await save("plaguescape-spread", () => renderSceneSpread(pdf, 50, width, height));
+  const map = await save("plaguescape-spread", () =>
+    extract("The Plaguescape overview map", () => renderSceneSpread(pdf, 50, width, height)));
+  if (!map.src || !map.thumb) return { adventures: 0, maps: 0 };
   const randomID = () => foundry.utils.randomID();
   const sceneFolder = randomID(), journalFolder = randomID(), journalId = randomID();
   const locations = campaignLocations.map(([title, page]) => ({ title, page, id: randomID() }));
@@ -125,7 +127,7 @@ export async function createCampaignAdventure(pack, pdf, contents, directory, li
     scenes: [{ ...scene, _id: randomID(), folder: sceneFolder }],
     journal: [journal]
   };
-  const maps = await addCampaignLocationScenes(pdf, contents, save, data, sceneFolder, progress);
+  const maps = await addCampaignLocationScenes(pdf, contents, save, data, sceneFolder, progress, extract);
   linkLocationMaps(data.scenes, journal);
   await pack.documentClass.create(data, { pack: pack.collection });
   return { adventures: 1, maps };

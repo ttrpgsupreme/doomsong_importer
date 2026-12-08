@@ -1,3 +1,4 @@
+import { readStrictly } from "./extraction.mjs";
 import { cleanText, escapeHTML, joinRuns, textRuns } from "./pdf-text.mjs";
 
 export async function readBookRuns(pdf, number) {
@@ -109,35 +110,43 @@ const referenceTableLayouts = [
   [192, "Empowerment", [["Voracity: Other", 0, 80, 198], ["Voracity: Landed", 0, 198, 314], ["Voracity: Royalty", 0, 314, 441]]]
 ];
 
-export async function readReferenceTables(pdf) {
+export async function readReferenceTables(pdf, extract = readStrictly) {
   const tables = [];
   for (const [page, folder, layouts] of referenceTableLayouts) {
-    const runs = await readBookRuns(pdf, page);
-    const markers = runs.filter(run => run.x >= 55 && run.x < 73 && run.y >= 51 && run.height >= 8.2 && run.height < 10);
-    const groups = ranges(markers, 1, 6);
-    if (groups.length !== Math.max(...layouts.map(([, group]) => group)) + 1) {
-      throw new Error(`Could not verify the roll table ranges on PDF page ${page}.`);
-    }
-    for (const [name, group, left = 77, right = 439] of layouts) {
-      const boundaries = name === "Discovery" ? [140, 128, 67, 51] : null;
-      const rows = groups[group].map(({ y, range }, index, marks) => {
-        const upper = boundaries?.[index] ?? (index ? (marks[index - 1].y + y) / 2 : y + (page <= 119 ? 7 : 12));
-        const lower = boundaries?.[index + 1] ?? (index < marks.length - 1 ? (marks[index + 1].y + y) / 2 : y - 12);
-        const body = runs.filter(run => run.x >= left && run.x < right && run.y <= upper && run.y > lower &&
-          (run.height >= 4 && run.height < 7.7 || page === 117 && run.height < 10));
-        const text = positionedText(body);
-        const label = boundaries && index === 1 ? name : text.split(/\.(?: |$)/)[0];
-        return { range, text, label };
-      });
-      if (rows.some(row => !row.text)) throw new Error(`Could not read all results for ${name} on PDF page ${page}.`);
-      const combined = [];
-      for (const row of rows) {
-        const prior = combined.at(-1);
-        if (name === "Chance: Skull" && prior?.text === row.text) prior.range = [prior.range[0], row.range[1]];
-        else combined.push(row);
+    const source = await extract(`${folder} tables on PDF page ${page}`, async () => {
+      const runs = await readBookRuns(pdf, page);
+      const markers = runs.filter(run => run.x >= 55 && run.x < 73 && run.y >= 51 && run.height >= 8.2 && run.height < 10);
+      const groups = ranges(markers, 1, 6);
+      if (groups.length !== Math.max(...layouts.map(([, group]) => group)) + 1) {
+        throw new Error(`Could not verify the roll table ranges on PDF page ${page}.`);
       }
-      tables.push({ id: `reference-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`,
-        name, page, folder, formula: "1d6", rows: combined });
+      return { runs, groups };
+    });
+    if (!source) continue;
+    const { runs, groups } = source;
+    for (const [name, group, left = 77, right = 439] of layouts) {
+      const parsed = await extract(`${name} table on PDF page ${page}`, () => {
+        const boundaries = name === "Discovery" ? [140, 128, 67, 51] : null;
+        const rows = groups[group].map(({ y, range }, index, marks) => {
+          const upper = boundaries?.[index] ?? (index ? (marks[index - 1].y + y) / 2 : y + (page <= 119 ? 7 : 12));
+          const lower = boundaries?.[index + 1] ?? (index < marks.length - 1 ? (marks[index + 1].y + y) / 2 : y - 12);
+          const body = runs.filter(run => run.x >= left && run.x < right && run.y <= upper && run.y > lower &&
+            (run.height >= 4 && run.height < 7.7 || page === 117 && run.height < 10));
+          const text = positionedText(body);
+          const label = boundaries && index === 1 ? name : text.split(/\.(?: |$)/)[0];
+          return { range, text, label };
+        });
+        if (rows.some(row => !row.text)) throw new Error(`Could not read all results for ${name} on PDF page ${page}.`);
+        const combined = [];
+        for (const row of rows) {
+          const prior = combined.at(-1);
+          if (name === "Chance: Skull" && prior?.text === row.text) prior.range = [prior.range[0], row.range[1]];
+          else combined.push(row);
+        }
+        return { id: `reference-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+          name, page, folder, formula: "1d6", rows: combined };
+      });
+      if (parsed) tables.push(parsed);
     }
   }
   return tables;
