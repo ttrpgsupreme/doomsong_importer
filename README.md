@@ -50,6 +50,12 @@ Select the calendar PDF in the **Calendar of Painyme** row and click **Load Cale
 
 Run **Import Doomsong** to populate the system’s **Life Path** wizard for characters the GM or player owns. The importer reads the core paths and the adventure’s starting branches from the two PDFs and crops the Life Path illustrations from the core rulebook. The wizard rolls the tables, navigates between paths, and applies recognized rewards from the compendiums. Follow the imported instructions on the page for conditional or unusual effects that call for GM judgment.
 
+### Set up a guild from the books
+
+Run **Import Doomsong** to add **The Talon** and **The Gravediggers’ Guild** to the Doomsong system’s guild preset selector. Create a Guild actor and choose a preset under **Members**, or use **Notes** on an existing guild. The presets fill in the purpose, hierarchy, roster, steady supply, and starting gear from the books.
+
+To include the Gravediggers’ employment contract, select the separate **Doomsong Guild Sheets** PDF and click **Load Guild Contract** before applying their preset. The importer saves the extracted contract in the world for future use.
+
 ### Track the Plague Totems
 
 Run **Import Doomsong** or **Prepare Plaguescape Map** with *Lord Have Mercy Upon Us* to add **The Plague Totems** to the GM’s date bar. The importer reads the seven totems, cleansing rituals, prophecies, and consequences from the adventure PDF and crops the seven illustrations from the totem chart. Doomsong tracks who holds each totem and puts the finale on the calendar after all seven are cleansed. Rerunning the importer adds missing images and preserves the world’s tracker progress.

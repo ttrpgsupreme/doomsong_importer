@@ -12,6 +12,7 @@ import {
 import { readAdventureContents, readContents, readUnbookmarkedAdventureLocations } from "./contents.mjs";
 import { catalogPackName, hasCatalogFolderOrder, organizeCatalogFolders, readConditions, readHeresyPages, readTraits } from "./core-catalog.mjs";
 import { readCreatureMotives, CORE_MOTIVES, ADVENTURE_MOTIVES } from "./creature-motives.mjs";
+import { guildPresetSetting, importGuildContract, importGuildPresets, registerGuildPresets } from "./guild-presets.mjs";
 import { createArtworkStore } from "./item-art.mjs";
 import { importNativeLifePaths, registerNativeLifePaths } from "./native-life-paths.mjs";
 import { readItems, ITEM_PACKS } from "./items.mjs";
@@ -478,6 +479,15 @@ async function writeCatalog(corePDF, adventurePDF, pdfjs, status, skipBookmarks)
   const missingArt = await importCatalogArt({ core: corePDF, adventure: adventurePDF });
   if (missingArt.length) results.push(`Artwork could not be saved for ${missingArt.join(", ")}. Rerun the import to retry.`);
   results.push(...await prepareCampaignCalendar(adventurePDF));
+  status.textContent = "Preparing guild presets…";
+  try {
+    const guilds = await importGuildPresets(corePDF, adventurePDF,
+      [...data.coreItems.equipment, ...data.adventureItems.equipment]);
+    if (guilds) results.push(`Guild presets · ${guilds} ready on guild sheets.`);
+  } catch (error) {
+    console.warn(MODULE, error);
+    results.push(`Could not prepare guild presets. ${error.message}`);
+  }
   status.textContent = "Preparing Life Paths for the character sheet…";
   try {
     const items = [...Object.values(data.coreItems).flat(), ...Object.values(data.adventureItems).flat()];
@@ -550,6 +560,11 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       hint: "Optional. Adds readings and weather to the system calendar.",
       action: '<button type="button" data-action="calendar" disabled>Load Calendar Data</button>'
     })}
+    ${sourceFields("guildSheets", {
+      title: "Doomsong Guild Sheets", saved: "Contract loaded in this world",
+      hint: "Optional. Adds the Gravediggers’ employment contract to their guild preset.",
+      action: '<button type="button" data-action="guild-contract" disabled>Load Guild Contract</button>'
+    })}
     <div class="doomsong-import-source">
       <label class="doomsong-import-checkbox">
         <input type="checkbox" name="skipBookmarks" aria-describedby="doomsong-import-bookmark-hint"> Skip PDF bookmark checks
@@ -558,15 +573,19 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     </div></div>`;
     this.element.querySelector(".form-footer").insertAdjacentHTML("afterbegin",
       '<p class="doomsong-import-status" role="status"></p>');
-    const { core, adventure, server, calendar } = this.inputs();
+    const { core, adventure, server, calendar, guildSheets } = this.inputs();
     core.addEventListener("change", () => {
       if (core.files.length) server.value = "";
       this.updateControls();
     });
     adventure.addEventListener("change", () => this.updateControls());
     calendar.addEventListener("change", () => this.updateControls());
+    guildSheets.addEventListener("change", () => this.updateControls());
     content.querySelector('[data-action="map"]').addEventListener("click", () => this.importBooks({ mapOnly: true }));
-    content.querySelector('[data-action="calendar"]').addEventListener("click", () => this.importCalendar());
+    content.querySelector('[data-action="calendar"]').addEventListener("click", () => this.importSupplement(
+      calendar, importNativeCalendar, "the Calendar of Painyme", "The system calendar has its imported days, signs, and weather."));
+    content.querySelector('[data-action="guild-contract"]').addEventListener("click", () => this.importSupplement(
+      guildSheets, importGuildContract, "Doomsong Guild Sheets", "The Gravediggers’ contract is saved for their guild preset."));
     server.addEventListener("input", () => {
       if (server.value.trim()) core.value = "";
       this.updateControls();
@@ -586,7 +605,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     return { core: this.element.querySelector('[data-import-book="core"] input[type="file"]'),
       adventure: this.element.querySelector('[data-import-book="adventure"] input[type="file"]'),
       server: this.element.querySelector('[name="serverPDF"]'),
-      calendar: this.element.querySelector('[name="calendarPDF"]') };
+      calendar: this.element.querySelector('[name="calendarPDF"]'),
+      guildSheets: this.element.querySelector('[name="guildSheetsPDF"]') };
   }
 
   canImport({ core, adventure, server }) {
@@ -605,7 +625,8 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     const saved = {
       core: source("core")?.path && !inputs.server.value.trim(),
       adventure: this.adventureAvailable,
-      calendar: game.settings.get(MODULE, "calendarContent")?.weeks?.length
+      calendar: game.settings.get(MODULE, "calendarContent")?.weeks?.length,
+      guildSheets: game.settings.get(MODULE, guildPresetSetting)?.contract
     };
     for (const [key, available] of Object.entries(saved)) {
       this.element.querySelector(`[data-import-book="${key}"] .doomsong-import-saved`).hidden =
@@ -614,20 +635,21 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     this.element.querySelector('button[data-action="import"]').disabled = importing || !this.canImport(inputs);
     this.element.querySelector('button[data-action="map"]').disabled = importing || !this.hasAdventureSource(inputs.adventure);
     this.element.querySelector('button[data-action="calendar"]').disabled = importing || !inputs.calendar?.files.length;
+    this.element.querySelector('button[data-action="guild-contract"]').disabled = importing || !inputs.guildSheets?.files.length;
   }
 
-  async importCalendar() {
+  async importSupplement(input, read, title, success) {
     if (!game.user.isGM || importing) return;
-    const { calendar } = this.inputs();
-    if (!calendar?.files[0]) return;
+    const file = input.files[0];
+    if (!file) return;
     importing = true;
     this.updateControls();
     const status = this.element.querySelector(".doomsong-import-status");
     try {
-      status.textContent = "Reading the Calendar of Painyme…";
-      await importNativeCalendar(calendar.files[0]);
-      calendar.value = "";
-      status.textContent = "The system calendar has its imported days, signs, and weather.";
+      status.textContent = `Reading ${title}…`;
+      await read(file);
+      input.value = "";
+      status.textContent = success;
     } catch (error) {
       console.error(MODULE, error);
       status.textContent = error.message;
@@ -709,6 +731,7 @@ Hooks.once("init", () => {
   registerBookSharing(MODULE, openBook);
   registerCalendarContent();
   registerNativeLifePaths();
+  registerGuildPresets();
   registerPlagueTotems();
   game.settings.registerMenu(MODULE, "importer", {
     name: "Doomsong Import", label: "Open Importer",
