@@ -1,32 +1,36 @@
 import { createBookTables, positionedText, readBookRuns } from "./book-tables.mjs";
+import { catalogBannerSetting, renderIllustratedBanner } from "./catalog-art.mjs";
+import { annualJournalLayout, formatAnnualJournal, insertAnnualArt, retainAnnualEdits } from "./annual-journal-format.mjs";
 import { formatJournalHTML } from "./journal-format.mjs";
 import { pageTextHTML } from "./journal-text.mjs";
 import { renderPDFCrop } from "./pdf-artwork.mjs";
-import { cleanText, escapeHTML } from "./pdf-text.mjs";
+import { cleanText, escapeHTML, textRuns } from "./pdf-text.mjs";
 import { encodeWebP, openWebPStore } from "./scene-assets.mjs";
 
 export const annualTitle = "Doomsong Patreon Annual Vol. 1";
 
-const sections = {
-  "Guilds & Characters": [
-    [5, "Guilds & Characters"], [7, "Feed the Pyre"], [9, "Tinker, Rider & Sharpshooter"],
-    [15, "Devout & Specialist"], [20, "Revelations"], [21, "Wycces’ Familiars"]
-  ],
-  Adventures: [[25, "Sword & Spade"], [41, "Dark Labour"]],
-  "Allies & Adversaries": [
+const journalPacks = {
+  adventures: { label: "Adventures", entries: [[25, "Sword & Spade"], [41, "Dark Labour"]] },
+  bestiary: { label: "Bestiary", entries: [
     [51, "Allies & Adversaries"], [53, "Centrinel Lythe"], [54, "Cildregast"], [55, "Cyteaen Hound"],
     [56, "Dwarrowsite"], [57, "Erchylldra"], [58, "Fouling Beast"], [59, "Igni"], [60, "Jollie Mab"],
     [61, "Jorgen"], [62, "Lechenne"], [63, "Wyccefinders"]
-  ],
-  Equipment: [
+  ] },
+  characters: { label: "Character Options", entries: [
+    [5, "Guilds & Characters"], [7, "Feed the Pyre"], [9, "Tinker, Rider & Sharpshooter"], [15, "Devout & Specialist"]
+  ] },
+  heresy: { label: "Heresy & Hexes", entries: [
+    [20, "Revelations"], [21, "Wycces’ Familiars"], [71, "Hexed Meals"], [72, "Ossens"]
+  ] },
+  equipment: { label: "Equipment & Relics", entries: [
     [65, "Equipment"], [67, "Confiscated Relics"], [69, "Common Cyteaen Items"], [70, "Common Stygian Items"],
-    [71, "Hexed Meals"], [72, "Ossens"], [73, "Six & Thirty Spades"], [75, "Two & Seventy Boots"]
-  ]
+    [73, "Six & Thirty Spades"], [75, "Two & Seventy Boots"]
+  ] }
 };
 
 const adventures = {
   25: [[25, "Sword & Spade"], [26, "Overview"], [27, "Strackon-by-Wick"], [28, "The Story So Far"],
-    [29, "Market Square"], [31, "The Drunken Duck"], [33, "Drumlin’s Bog"], [35, "Manor House"],
+    [29, "Market Square"], [31, "The Drunken Duck"], [33, "Drumlins Bog"], [35, "Manor House"],
     [37, "Allies & Adversaries"]],
   41: [[41, "Dark Labour"], [42, "Overview"], [43, "Silt King Hideout"], [44, "The Story So Far"],
     [45, "Upper Mineshafts"], [47, "Lower Mineshafts"], [49, "Allies & Adversaries"]]
@@ -39,7 +43,7 @@ const images = {
   27: ["Strackon-by-Wick map", 44, 59, 258, 194],
   29: ["Market Square map", 42, 88, 251, 204],
   31: ["The Drunken Duck map", 62, 98, 247, 202],
-  33: ["Drumlin’s Bog map", 47, 90, 251, 203],
+  33: ["Drumlins Bog map", 47, 90, 251, 203],
   35: ["Manor House map", 47, 90, 247, 198],
   41: ["Dark Labour", 85, 34, 227, 242],
   43: ["Silt King Hideout map", 39, 58, 261, 239],
@@ -56,6 +60,10 @@ const images = {
   73: ["Spades", 74, 48, 229, 169],
   75: ["Boots", 28, 48, 258, 170]
 };
+const bannerOnly = {
+  10: [10, 150, 79, 267, 219],
+  69: [69, 188, 42, 283, 139]
+};
 
 const training = {
   9: ["Tinker Discovery", "Rider Combat Training", "Sharpshooter Combat Training"],
@@ -67,7 +75,9 @@ const familiars = {
   24: ["Panic", "Rot", "Toil", "Voracity"]
 };
 const gearTables = [[73, "Six & Thirty Spades"], [75, "Two & Seventy Boots"]];
-const titles = Object.values(sections).flat();
+const titles = Object.values(journalPacks).flatMap(pack => pack.entries).sort(([a], [b]) => a - b);
+const annualPackName = key => `doomsong-annual-vol1-${key}`;
+const legacyAnnualPack = () => game.packs.get(`world.${annualPackName("journals")}`);
 const compact = text => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 const tableId = (page, index) => `annual-${page}-${index}`;
 const d66 = Array.from({ length: 36 }, (_, i) => 10 * (1 + Math.floor(i / 6)) + 1 + i % 6);
@@ -175,7 +185,63 @@ function rollTableHTML(table, uuid, heading) {
     ${table.rows.map(row => `<tr><th scope="row">${row.range[0]}</th><td>${escapeHTML(row.text)}</td></tr>`).join("")}</tbody></table>`;
 }
 
-function pageProse(content, page, width, { top = Infinity, bottom = 0, column, ordered = false } = {}) {
+function printedDiceTable(content, { left, top, bottom, title, parallel }) {
+  const runs = textRuns(content).filter(run => run.y <= top && run.y > bottom);
+  const marks = runs.filter(run => run.x >= left && run.x <= left + 12 && run.height >= 8.6 && /^[1-6]$/.test(run.text))
+    .sort((a, b) => b.y - a.y);
+  if (marks.length !== 6 || marks.some((mark, index) => Number(mark.text) !== index + 1)) return null;
+  const columns = parallel ? [[left + 17, 243], [243, 446]] : [[left + 17, left + 190]];
+  const [body, ...otherColumns] = columns.map(([start, end]) => runs.filter(run => run.x >= start && run.x < end));
+  const anchors = body.filter(run => run.x <= left + 25 && run.font === marks[0].font && run.height < 8)
+    .sort((a, b) => b.y - a.y)
+    .filter((row, index, rows) => !index || rows[index - 1].y - row.y > 1);
+  if (anchors.length !== 6 || anchors.some((row, index) => row.y < marks[index].y - 1)) return null;
+  const rows = anchors.map(({ y }, index) => [body, ...otherColumns].map(column => positionedText(column.filter(run =>
+    run.y <= y + 1.5 && run.y > (anchors[index + 1]?.y ?? bottom) + 1.5))));
+  if (rows.flat().some(cell => !/\p{L}/u.test(cell))) return null;
+  const headings = (parallel ?? ["Result"]).map(heading => `<th scope="col">${escapeHTML(heading)}</th>`).join("");
+  return `${title ? `<h4>${escapeHTML(title)}</h4>` : ""}
+    <table><thead><tr><th scope="col">Roll</th>${headings}</tr></thead><tbody>
+    ${rows.map((row, i) => `<tr><th scope="row">${i + 1}</th>${row.map(cell => `<td>${escapeHTML(cell)}</td>`).join("")}</tr>`)
+      .join("")}</tbody></table>`;
+}
+
+const parallelTables = {
+  44: { top: 220, bottom: 53, parallel: ["Silt Kings", "Fennig"] },
+  46: { top: 437, bottom: 51, parallel: ["Mineshaft Chamber", "Noteworthy Event"] },
+  48: { top: 444, bottom: 156, parallel: ["Mineshaft Chamber", "Noteworthy Event"] }
+};
+
+function printedTablePage(content, number, proseFor) {
+  const left = { left: 60 }, right = { left: 250 };
+  const dice = options => printedDiceTable(content, options);
+  if (Object.hasOwn(parallelTables, number)) {
+    const layout = parallelTables[number];
+    const table = dice({ ...left, ...layout });
+    if (table) return proseFor({ bottom: layout.top }) + table + proseFor({ top: layout.bottom });
+  }
+  if (number === 7) {
+    const results = dice({ ...right, top: 355, bottom: 54 });
+    if (results) return proseFor({ column: "left", ordered: true }) +
+      proseFor({ column: "right", bottom: 355, ordered: true }) + results;
+  } else if (number === 8) {
+    const sinner = dice({ ...left, top: 316, bottom: 190 });
+    const deceiver = dice({ ...right, top: 273, bottom: 147 });
+    if (sinner && deceiver) return proseFor({ column: "left", bottom: 316, ordered: true }) + sinner +
+      proseFor({ column: "left", top: 190, ordered: true }) +
+      proseFor({ column: "right", bottom: 273, ordered: true }) + deceiver +
+      proseFor({ column: "right", top: 147, ordered: true });
+  } else if (number === 68) {
+    const vesture = dice({ ...left, top: 488, bottom: 369 });
+    const mind = dice({ ...left, top: 203, bottom: 57, title: "Mind" });
+    const body = dice({ ...right, top: 203, bottom: 57, title: "Body" });
+    if (vesture && mind && body) return proseFor({ bottom: 488, ordered: true }) + vesture +
+      proseFor({ top: 369, bottom: 215, ordered: true }) + mind + body;
+  }
+  return null;
+}
+
+function pageProse(content, page, width, { top = Infinity, bottom = 0, column, ordered = false, wordGap } = {}) {
   const printed = String(page + 1);
   const items = content.items.filter(item => {
     if (!item.transform) return false;
@@ -186,32 +252,36 @@ function pageProse(content, page, width, { top = Infinity, bottom = 0, column, o
   });
   if (ordered) items.sort((a, b) => {
     const dy = b.transform[5] - a.transform[5];
-    return Math.abs(dy) > .75 ? dy : a.transform[4] - b.transform[4];
+    return Math.abs(dy) > (wordGap === undefined ? .75 : 1.25) ? dy : a.transform[4] - b.transform[4];
   });
-  return pageTextHTML({ ...content, items }, page, width)
+  return pageTextHTML({ ...content, items }, page, width, false, false, undefined, false, wordGap)
     .replace(/<h4>([A-Z]) (?=[a-z])/g, "<h4>$1");
 }
 
-async function readPage(pdf, number, parts, links, sourceLink) {
+async function readPage(pdf, number, parts, links, sourceLink, layout = annualJournalLayout) {
   const page = await pdf.getPage(number);
   try {
     const width = page.getViewport({ scale: 1 }).width;
     const content = await page.getTextContent();
+    const wordGap = layout >= 2 ? .65 : undefined;
+    const proseFor = options => pageProse(content, number, width, { wordGap, ...options });
     let html = "";
     if (parts.length) {
       let top = Infinity;
       for (const part of parts) {
-        const prose = pageProse(content, number, width, { top, bottom: part.top, ordered: true });
+        const prose = proseFor({ top, bottom: part.top, ordered: true });
         html += prose + rollTableHTML(part, links.get(part.id), !prose.includes(`<h4>${escapeHTML(part.name)}</h4>`));
         top = part.bottom;
       }
-      html += pageProse(content, number, width, { top, ordered: true });
+      html += proseFor({ top, ordered: true });
+    } else if (layout >= 2 && ([7, 8, 68].includes(number) || Object.hasOwn(parallelTables, number))) {
+      html = printedTablePage(content, number, proseFor) ?? proseFor();
     } else if (number >= 53 && number <= 62) {
-      html = pageProse(content, number, width, { column: "left", ordered: true }) +
-        pageProse(content, number, width, { column: "right", ordered: true });
-    } else html = pageProse(content, number, width);
+      html = proseFor({ column: "left", ordered: true }) + proseFor({ column: "right", ordered: true });
+    } else html = proseFor();
     if (!html) throw new Error("Could not read text on this PDF page.");
-    const linked = html.replace(/\b(ds|lh):(\d+)(?:[–-](\d+))?/gi, (label, key, printed) =>
+    const reference = layout >= 2 ? /\b(ds|lh):\s*(\d+)(?:[–-](\d+))?/gi : /\b(ds|lh):(\d+)(?:[–-](\d+))?/gi;
+    const linked = html.replace(reference, (label, key, printed) =>
       sourceLink(key.toLowerCase(), Number(printed) + 2, label));
     return `<h3>${sourceLink("annual", number)}</h3>${linked}`;
   } finally {
@@ -220,39 +290,86 @@ async function readPage(pdf, number, parts, links, sourceLink) {
 }
 
 async function createPacks(folder) {
-  const variants = [["journals", "Journals", "JournalEntry"], ["tables", "Roll Tables", "RollTable"]];
+  const variants = Object.entries(journalPacks).map(([key, { label }]) => [key, label, "JournalEntry"]);
+  variants.push(["tables", "Roll Tables", "RollTable"]);
   const packs = {};
   for (const [key, label, type] of variants) {
-    const existing = game.packs.get(`world.doomsong-annual-vol1-${key}`);
+    const existing = game.packs.get(`world.${annualPackName(key)}`);
     if (existing && (existing.documentName !== type || existing.locked)) {
       throw new Error(`Check the type and lock on the Patreon Annual Vol. 1 ${label} compendium.`);
     }
   }
-  for (const [key, label, type] of variants) {
-    const name = `doomsong-annual-vol1-${key}`;
+  for (const [order, [key, label, type]] of variants.entries()) {
+    const name = annualPackName(key);
     packs[key] = game.packs.get(`world.${name}`) ??
       await foundry.documents.collections.CompendiumCollection.createCompendium({
         name, label, type, ownership: { PLAYER: "NONE", TRUSTED: "NONE", ASSISTANT: "OWNER" }
       });
     if (packs[key].folder?.id !== folder.id) await packs[key].setFolder(folder);
+    const sort = (order + 1) * CONST.SORT_INTEGER_DENSITY;
+    if (packs[key].sort !== sort) await packs[key].configure({ sort });
   }
   return packs;
 }
 
-export async function importAnnual(pdf, { folder, moduleId, directory, extract, progress, sourceLink, ops }) {
+const bannerArt = {
+  adventures: { colors: ["#231610", "#4a2219"], crops: [[25, 422, 188], [41, 625, 196, 200, "#d4b990"]] },
+  bestiary: { colors: ["#25151a", "#4a222a"], crops: [[55, 404, 143], [51, 624, 197]] },
+  characters: { colors: ["#221a12", "#4b331c"], crops: [[5, 477, 195], [10, 628, 178]] },
+  heresy: { colors: ["#1c1a24", "#382842"], crops: [[21, 392, 96, 112], [71, 580, 153]] },
+  equipment: { colors: ["#231a11", "#4c2c18"], crops: [[65, 523, 195], [69, 647, 149, 200, "#d4b990"]] },
+  tables: { colors: ["#1a1c1b", "#303b34"], crops: [[75, 397, 106, 129], [73, 612, 142]] }
+};
+
+async function prepareBanners(packs, pdf, directory, moduleId, ops) {
+  const banners = { ...game.settings.get(moduleId, catalogBannerSetting) };
+  const failures = [];
+  let save, changed = false;
+  for (const [key, { colors, crops }] of Object.entries(bannerArt)) {
+    const pack = packs[key];
+    if (banners[pack.collection] || pack.metadata.banner !== undefined) continue;
+    try {
+      save ??= await openWebPStore(`${directory}/banners`);
+      const illustrations = crops.map(([page, left, height, bottom, ink]) => ({
+        bounds: bannerOnly[page] ?? [page, ...images[page].slice(1)], left, height, bottom, ink
+      }));
+      banners[pack.collection] = await save(key, () =>
+        renderIllustratedBanner(pdf, illustrations, { width: 298, height: 420, ops }, colors));
+      changed = true;
+    } catch (error) {
+      console.warn(moduleId, `Could not prepare the ${key} Annual banner.`, error);
+      failures.push(journalPacks[key]?.label ?? "Roll Tables");
+    }
+  }
+  if (changed) await game.settings.set(moduleId, catalogBannerSetting, banners);
+  return failures;
+}
+
+async function annualIndex(pack, moduleId) {
+  const entries = await pack?.getIndex({ fields: [`flags.${moduleId}.annualSection`] }) ?? [];
+  return new Map(entries.filter(entry => entry.flags?.[moduleId]?.annualSection)
+    .map(entry => [entry.flags[moduleId].annualSection, entry._id]));
+}
+
+async function sortJournals(packs) {
+  const modes = { ...game.settings.get("core", "collectionSortingModes") };
+  const changed = Object.keys(journalPacks).map(key => packs[key]).filter(pack => modes[pack.collection] !== "m");
+  if (!changed.length) return;
+  for (const pack of changed) modes[pack.collection] = "m";
+  await game.settings.set("core", "collectionSortingModes", modes);
+  for (const pack of changed) pack.initializeTree();
+}
+
+export async function importAnnual(pdf, { folder, archiveFolder, moduleId, directory, extract, progress, sourceLink, ops }) {
   const { tables, parts } = await readTables(pdf, extract);
   const packs = await createPacks(folder);
   // Keep journal UUIDs valid when a deleted Annual table is restored.
   const tableSources = tables.map(table => ({ ...table, documentId: table.id.replaceAll("-", "").padStart(16, "0") }));
   const saved = await createBookTables(packs.tables, tableSources, moduleId, "annual", sourceLink, progress);
   const links = new Map(saved.links.map(table => [table.id, table.uuid]));
-  const pack = packs.journals;
-  const index = await pack.getIndex({ fields: [`flags.${moduleId}.annualSection`] });
-  const existing = new Map(index.filter(entry => entry.flags?.[moduleId]?.annualSection)
-    .map(entry => [entry.flags[moduleId].annualSection, entry._id]));
-  const folders = new Map(pack.folders.map(entry => [entry.name, entry.id]));
-  let added = 0, restored = 0, restoredArt = 0, saveImage;
-  const insertArt = (html, art) => html.includes("</h3>") ? html.replace(/<\/h3>/, `</h3>${art}`) : art + html;
+  const legacy = legacyAnnualPack();
+  const previousJournals = await annualIndex(legacy, moduleId);
+  let added = 0, migrated = 0, restored = 0, restoredArt = 0, saveImage;
   async function pageArt(number) {
     if (!images[number]) return "";
     const [label, ...bounds] = images[number];
@@ -268,29 +385,51 @@ export async function importAnnual(pdf, { folder, moduleId, directory, extract, 
     });
     return path ? `<figure><img src="${escapeHTML(path)}" alt="${escapeHTML(label)}" loading="lazy"></figure>` : "";
   }
-  for (const [category, entries] of Object.entries(sections)) {
-    if (!folders.has(category)) {
-      const folder = await foundry.documents.Folder.create({ name: category, type: "JournalEntry", sorting: "m",
-        sort: (Object.keys(sections).indexOf(category) + 1) * CONST.SORT_INTEGER_DENSITY }, { pack: pack.collection });
-      folders.set(category, folder.id);
-    }
+  for (const [key, { entries }] of Object.entries(journalPacks)) {
+    const pack = packs[key];
+    const existing = await annualIndex(pack, moduleId);
     for (const [start, name] of entries) {
       const end = titles[titles.findIndex(([page]) => page === start) + 1]?.[0] ?? 77;
-      const journal = existing.has(start) ? await pack.getDocument(existing.get(start)) : undefined;
+      let journal = existing.has(start) ? await pack.getDocument(existing.get(start)) : undefined;
+      if (!journal && previousJournals.has(start)) {
+        const old = await legacy.getDocument(previousJournals.get(start));
+        journal = await pack.documentClass.create({ ...old.toObject(), folder: null },
+          { pack: pack.collection, keepId: true, keepEmbeddedIds: true });
+        migrated++;
+      }
       const current = new Map(journal ? Array.from(journal.pages, page => [page.getFlag(moduleId, "annualPage"), page]) : []);
       const divisions = adventures[start] ?? [[start, name]];
       const pages = [];
+      const updates = [];
       progress(`Reading Annual · ${name}`);
       for (let number = start; number < end; number++) {
         const previous = current.get(number);
         if (previous) {
+          const values = { _id: previous.id };
+          let html = previous.text.content;
+          let reflowText = false;
+          if (previous.getFlag(moduleId, "annualJournalLayout") !== annualJournalLayout) {
+            const revised = await extract(`layout for ${previous.name}`, async () => {
+              const tableParts = parts.get(number) ?? [];
+              const original = await readPage(pdf, number, tableParts, links, sourceLink, 1);
+              const updated = await readPage(pdf, number, tableParts, links, sourceLink);
+              return retainAnnualEdits(html, formatJournalHTML(original), formatJournalHTML(updated));
+            });
+            reflowText = Boolean(revised && revised !== html);
+            if (revised) html = revised;
+          }
           if (previous.getFlag(moduleId, "annualMissingArtwork")) {
             const art = await pageArt(number);
             if (art) {
-              await previous.update({ "text.content": insertArt(previous.text.content, art),
-                [`flags.${moduleId}.annualMissingArtwork`]: false });
+              html = insertAnnualArt(html, art);
+              values[`flags.${moduleId}.annualMissingArtwork`] = false;
               restoredArt++;
             }
+          }
+          if (previous.getFlag(moduleId, "annualJournalLayout") !== annualJournalLayout || html !== previous.text.content) {
+            values["text.content"] = await formatAnnualJournal(html, { pdf, number, ops, label: previous.name, reflowText });
+            values[`flags.${moduleId}.annualJournalLayout`] = annualJournalLayout;
+            updates.push(values);
           }
           continue;
         }
@@ -301,20 +440,26 @@ export async function importAnnual(pdf, { folder, moduleId, directory, extract, 
         const [first, title] = divisions.findLast(([page]) => page <= number);
         const pageTitle = number === first ? title : `${title} · p. ${number + 1}`;
         pages.push({ name: pageTitle, type: "text", sort: number * CONST.SORT_INTEGER_DENSITY,
-          flags: { [moduleId]: { annualPage: number, ...(images[number] && !art ? { annualMissingArtwork: true } : {}) } },
+          flags: { [moduleId]: { annualPage: number, annualJournalLayout,
+            ...(images[number] && !art ? { annualMissingArtwork: true } : {}) } },
           text: { format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML,
-            content: formatJournalHTML(insertArt(html, art)) } });
+            content: await formatAnnualJournal(formatJournalHTML(insertAnnualArt(html, art)), { pdf, number, ops, label: pageTitle }) } });
       }
+      if (updates.length) await journal.updateEmbeddedDocuments("JournalEntryPage", updates);
       if (!pages.length) continue;
       if (journal) {
         await journal.createEmbeddedDocuments("JournalEntryPage", pages);
         restored += pages.length;
       } else {
         await pack.documentClass.create({ name, pages, sort: start * CONST.SORT_INTEGER_DENSITY,
-          folder: folders.get(category), flags: { [moduleId]: { annualSection: start } } }, { pack: pack.collection });
+          flags: { [moduleId]: { annualSection: start } } }, { pack: pack.collection });
         added++;
       }
     }
   }
-  return { added, restored, restoredArt, tables: saved.added };
+  if (legacy?.folder?.id === folder.id) await legacy.setFolder(await archiveFolder());
+  await sortJournals(packs);
+  progress("Extracting Annual compendium banners…");
+  const missingBanners = await prepareBanners(packs, pdf, directory, moduleId, ops);
+  return { added, migrated, restored, restoredArt, missingBanners, tables: saved.added };
 }

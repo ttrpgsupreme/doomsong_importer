@@ -54,7 +54,9 @@ Select the calendar PDF in the **Calendar of Painyme** row and click **Load Cale
 
 In **Doomsong Import**, choose the *Doomsong Patreon Annual Vol. 1* PDF or browse for a copy already in Foundry storage, then click **Import Patreon Annual**. This works independently of the core and campaign imports.
 
-Open **Compendium Packs → Patreon Annual Vol. 1** for the GM-controlled Journals and Roll Tables packs. Journals follow the Annual’s four chapters, include selected illustrations and keyed adventure maps, and link to the exact printed pages in the floating reader. Use the linked Roll Tables for Training and Discovery, Wycces’ Familiars, Spades, and Boots. Adventures, NPCs, and equipment can be read in the journals.
+Open **Compendium Packs → Patreon Annual Vol. 1** for five GM journal packs grouped by topic: **Adventures**, **Bestiary**, **Character Options**, **Heresy & Hexes**, and **Equipment & Relics**. The sixth pack, **Roll Tables**, contains the linked Training and Discovery, Wycces’ Familiars, Spades, and Boots tables. Each pack has a banner made from the Annual. The journals include selected artwork, keyed adventure maps, and links to the exact printed pages in the floating reader.
+
+If you imported an earlier version, rerun **Import Patreon Annual** to copy your journals and edits into the topic packs. The original **Journals** pack moves to **Patreon Annual Vol. 1 Archive** so links to its entries continue to work.
 
 The importer checks the printed contents and known chapter pages because this volume has no PDF bookmarks. A local PDF stays in the GM’s browser storage. Use the same browser or select a PDF already in Foundry storage to open the journal’s source links. Rerun the import to restore missing journal pages, tables, or skipped artwork while keeping existing journal edits.
 

@@ -29,7 +29,7 @@
   border: 0;
 }
 
-.compendium-sidebar [data-pack^="world.doomsong-catalog-"] .compendium-banner {
+.compendium-sidebar :is([data-pack^="world.doomsong-catalog-"], [data-pack^="world.doomsong-annual-vol1-"]) .compendium-banner {
   object-position: right center;
 }
 
@@ -346,4 +346,92 @@
   margin-block-start: .3rem;
   text-align: center;
   font-size: .9em;
+}
+
+.doomsong-annual-journal {
+  max-inline-size: 70ch;
+  line-height: 1.65;
+}
+
+.doomsong-annual-journal > p {
+  margin-block: .65em .95em;
+}
+
+.doomsong-annual-journal > p.doomsong-source-page {
+  margin-block: 0 1rem;
+  padding-block: 0 .55rem;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  font-size: .82em;
+}
+
+.doomsong-annual-journal .doomsong-source-page a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+
+.doomsong-annual-journal > h4 {
+  border-block-end: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  margin-block: 1.45em .6em;
+  padding-block-end: .22em;
+  line-height: 1.25;
+}
+
+.doomsong-annual-journal .doomsong-annual-epigraph {
+  margin: .85rem 0 1.2rem;
+  padding: .2rem .9rem;
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 42%, transparent);
+  font-style: italic;
+}
+
+.doomsong-annual-journal .doomsong-journal-art {
+  margin-block: .8rem 1.45rem;
+}
+
+.doomsong-annual-journal .doomsong-journal-art img {
+  max-block-size: 16rem;
+  max-inline-size: 100%;
+}
+
+.doomsong-annual-journal .doomsong-annual-map img {
+  max-block-size: none;
+  inline-size: 100%;
+}
+
+.doomsong-annual-journal > .doomsong-annual-table-link {
+  margin-block: .45em .35em;
+}
+
+.doomsong-annual-journal .doomsong-roll-table {
+  margin-block: .45em 1.3em;
+}
+
+.doomsong-annual-journal .doomsong-roll-table th:first-child {
+  inline-size: 3.75em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.doomsong-annual-journal .doomsong-annual-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6em 1.5em;
+  margin-block: .5em 1em;
+  padding: .45em .7em;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.doomsong-annual-journal .doomsong-annual-stats > div {
+  display: flex;
+  align-items: baseline;
+  gap: .55em;
+}
+
+.doomsong-annual-journal .doomsong-annual-stats :is(dt, dd) {
+  margin: 0;
+}
+
+.doomsong-annual-journal .doomsong-annual-stats dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }

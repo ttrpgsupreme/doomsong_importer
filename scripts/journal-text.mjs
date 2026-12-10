@@ -170,7 +170,8 @@ export function journalSections(chapter, end) {
   return ordered.map(([start, data], index) => ({ ...data, start, end: ordered[index + 1]?.[0] ?? end }));
 }
 
-export function pageTextHTML(content, number, width, legacy = false, checkColumns = false, version = JOURNAL_TEXT_VERSION, adventure = false) {
+export function pageTextHTML(content, number, width, legacy = false, checkColumns = false, version = JOURNAL_TEXT_VERSION,
+  adventure = false, wordGap) {
   const raw = textRuns(content);
   const revised = !legacy && version >= 2;
   const hasEncounterRail = revised && adventure && encounterRail(raw, width);
@@ -242,7 +243,7 @@ export function pageTextHTML(content, number, width, legacy = false, checkColumn
     ? [runs.filter(run => run.y > opening), runs.filter(run => run.y <= opening && run.x < 244),
       runs.filter(run => run.y <= opening && run.x >= 244)]
     : [runs];
-  for (const line of flows.flatMap(joinRuns)) {
+  for (const line of flows.flatMap(flow => joinRuns(flow, wordGap))) {
     const text = (revised ? cleanedJournalText : cleanText)(line.text);
     if (!text) continue;
     if (revised && /\.{5,}/.test(line.text)) {

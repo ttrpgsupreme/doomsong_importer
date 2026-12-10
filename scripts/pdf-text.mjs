@@ -10,7 +10,7 @@ export function textRuns(content) {
   });
 }
 
-export function joinRuns(runs) {
+export function joinRuns(runs, wordGap = 1.3) {
   let previous;
   const lines = [];
   for (const run of runs) {
@@ -18,7 +18,7 @@ export function joinRuns(runs) {
       lines.push({ text: run.text, x: run.x, y: run.y, height: run.height });
     } else {
       const line = lines.at(-1);
-      const space = run.x - previous.x - previous.width > 1.3 ? " " : "";
+      const space = run.x - previous.x - previous.width > wordGap ? " " : "";
       line.text += space + run.text;
       line.height = Math.max(line.height, run.height);
     }

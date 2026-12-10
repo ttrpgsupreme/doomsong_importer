@@ -625,7 +625,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     })}
     ${sourceFields("annual", {
       title: annualTitle, saved: "PDF source saved",
-      hint: "Optional. Adds a separate GM compendium folder with journals and roll tables.",
+      hint: "Optional. Adds GM journal packs by topic, plus an Annual Roll Tables pack.",
       action: '<button type="button" data-action="annual" disabled>Import Patreon Annual</button>'
     })}
     <div class="doomsong-import-source">
@@ -724,13 +724,19 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
         await readAnnualContents(pdf);
         const folder = await compendiumFolder("Patreon Annual Vol. 1", { sorting: "m", color: "#3a0f0c" });
         return importAnnual(pdf, { folder, moduleId: MODULE, directory: `${storage()}/annual-vol1`,
+          archiveFolder: () => compendiumFolder("Patreon Annual Vol. 1 Archive", { color: "#3a0f0c" }),
           extract, progress, sourceLink, ops: pdfjs.OPS });
       });
       clearSelection(annual);
       const summary = `Patreon Annual Vol. 1 · ${result.added} journals, ${result.tables} roll tables added.`;
-      status.textContent = [summary, ...(result.restored ? [`${result.restored} journal pages restored.`] : []),
-        ...(result.restoredArt ? [`${result.restoredArt} illustrations restored.`] : []), ...skipped].join("\n");
-      if (skipped.length) ui.notifications.warn("Annual import finished with skipped content. See the importer for details.");
+      status.textContent = [summary, ...(result.migrated ? [`${result.migrated} journals copied to the new packs.`] : []),
+        ...(result.restored ? [`${result.restored} journal pages restored.`] : []),
+        ...(result.restoredArt ? [`${result.restoredArt} illustrations restored.`] : []),
+        ...(result.missingBanners.length ? [`Could not save banners for ${result.missingBanners.join(", ")}. Rerun the import to retry.`] : []),
+        ...skipped].join("\n");
+      if (skipped.length || result.missingBanners.length) {
+        ui.notifications.warn("Annual import finished with warnings. See the importer for details.");
+      }
       else ui.notifications.info("Patreon Annual import complete.");
     } catch (error) {
       console.error(MODULE, error);

@@ -43,7 +43,7 @@ export function renderWelcomeScene(pdf, width, height) {
   });
 }
 
-async function renderBanner(pdf, key, ops) {
+async function bannerCanvas(paint, colors) {
   const canvas = document.createElement("canvas");
   canvas.width = 800;
   canvas.height = 200;
@@ -51,10 +51,50 @@ async function renderBanner(pdf, key, ops) {
   try {
     const background = context.createLinearGradient(0, 0, canvas.width, 0);
     background.addColorStop(0, "#19130f");
-    background.addColorStop(0.36, "#231510");
-    background.addColorStop(1, "#43140e");
+    background.addColorStop(0.36, colors[0]);
+    background.addColorStop(1, colors[1]);
     context.fillStyle = background;
     context.fillRect(0, 0, canvas.width, canvas.height);
+    await paint(context);
+    return await encodeWebP(canvas);
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
+async function drawBannerCrop(context, pdf, bounds, reference, { left, height, keepPaper, bottom = 200, ink }) {
+  const crop = await renderPDFCrop(pdf, bounds, { ...reference, transparent: !keepPaper }, 380);
+  try {
+    if (ink) {
+      const mask = crop.getContext("2d");
+      const pixels = mask.getImageData(0, 0, crop.width, crop.height);
+      const { data } = pixels;
+      for (let offset = 0; offset < data.length; offset += 4) {
+        const lightness = Math.max(data[offset], data[offset + 1], data[offset + 2]);
+        data[offset + 3] *= 1 - lightness / 255;
+      }
+      mask.putImageData(pixels, 0, 0);
+      mask.globalCompositeOperation = "source-in";
+      mask.fillStyle = ink;
+      mask.fillRect(0, 0, crop.width, crop.height);
+    } else if (!keepPaper) clearOutsidePaper(crop);
+    const scale = Math.min(height / crop.height, (800 - left) / crop.width);
+    context.drawImage(crop, left, bottom - crop.height * scale, crop.width * scale, crop.height * scale);
+  } finally {
+    crop.width = crop.height = 0;
+  }
+}
+
+export function renderIllustratedBanner(pdf, illustrations, reference, colors) {
+  return bannerCanvas(async context => {
+    for (const { bounds, ...placement } of illustrations) {
+      await drawBannerCrop(context, pdf, bounds, reference, placement);
+    }
+  }, colors);
+}
+
+async function renderBanner(pdf, key, ops) {
+  return bannerCanvas(async context => {
     if (key === "scenes") {
       const crop = await renderPDFCrop(pdf, [3, 29, 53, 241, 163], bestiaryArtReference, 800);
       try {
@@ -75,19 +115,9 @@ async function renderBanner(pdf, key, ops) {
     }
     for (const [source, left, height, keepPaper] of arrangements[key]) {
       const bounds = typeof source === "string" ? bestiaryCrops[source] : source;
-      const crop = await renderPDFCrop(pdf, bounds, { ...bestiaryArtReference, ops, transparent: !keepPaper }, 380);
-      try {
-        if (!keepPaper) clearOutsidePaper(crop);
-        const scale = Math.min(height / crop.height, (800 - left) / crop.width);
-        context.drawImage(crop, left, 200 - crop.height * scale, crop.width * scale, crop.height * scale);
-      } finally {
-        crop.width = crop.height = 0;
-      }
+      await drawBannerCrop(context, pdf, bounds, { ...bestiaryArtReference, ops }, { left, height, keepPaper });
     }
-    return await encodeWebP(canvas);
-  } finally {
-    canvas.width = canvas.height = 0;
-  }
+  }, ["#231510", "#43140e"]);
 }
 
 async function renderAdventureBanner(pdf) {
@@ -130,7 +160,7 @@ export async function prepareCatalogBanners(moduleId, directory, pdfs, keys = Ob
 export function renderCatalogBanners(moduleId, element) {
   const banners = game.settings.get(moduleId, catalogBannerSetting);
   for (const [key, path] of Object.entries(banners)) {
-    const collection = `world.${catalogPackName(key)}`;
+    const collection = key.startsWith("world.") ? key : `world.${catalogPackName(key)}`;
     const pack = game.packs.get(collection);
     if (!pack || pack.metadata.banner !== undefined) continue;
     const banner = element.querySelector(`[data-pack="${collection}"] .compendium-banner`);
