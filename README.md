@@ -50,6 +50,14 @@ Run **Prepare Plaguescape Map** again to add missing scenes to an existing adven
 
 Select the calendar PDF in the **Calendar of Painyme** row and click **Load Calendar Data**. This fills the system’s built-in calendar with 16 weeks of signs and weather, 80 days of readings, and the four seasonal holy days. Importing the campaign or preparing its map also adds the Leech Market’s weekly route. Calendar data is stored in the world and uses the system’s existing widget.
 
+### Import Patreon Annual Vol. 1
+
+In **Doomsong Import**, choose the *Doomsong Patreon Annual Vol. 1* PDF or browse for a copy already in Foundry storage, then click **Import Patreon Annual**. This works independently of the core and campaign imports.
+
+Open **Compendium Packs → Patreon Annual Vol. 1** for the GM-controlled Journals and Roll Tables packs. Journals follow the Annual’s four chapters, include selected illustrations and keyed adventure maps, and link to the exact printed pages in the floating reader. Use the linked Roll Tables for Training and Discovery, Wycces’ Familiars, Spades, and Boots. Adventures, NPCs, and equipment can be read in the journals.
+
+The importer checks the printed contents and known chapter pages because this volume has no PDF bookmarks. A local PDF stays in the GM’s browser storage. Use the same browser or select a PDF already in Foundry storage to open the journal’s source links. Rerun the import to restore missing journal pages, tables, or skipped artwork while keeping existing journal edits.
+
 ### Use Life Paths from the character sheet
 
 Run **Import Doomsong** to populate the system’s **Life Path** wizard for characters the GM or player owns. The importer reads the core paths and the adventure’s starting branches from the two PDFs and crops the Life Path illustrations from the core rulebook. The wizard rolls the tables, navigates between paths, and applies recognized rewards from the compendiums. Follow the imported instructions on the page for conditional or unusual effects that call for GM judgment.

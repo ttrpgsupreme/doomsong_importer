@@ -415,7 +415,7 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
   const targets = new Map();
   for (const table of tables) {
     // Core branch references remain valid when a missing table is restored later.
-    const id = ids.get(table.id) ?? (book === "core" && !table.id.startsWith("reference-")
+    const id = ids.get(table.id) ?? table.documentId ?? (book === "core" && !table.id.startsWith("reference-")
       ? table.id.replaceAll("-", "").padStart(16, "0") : foundry.utils.randomID());
     if (!targets.has(table.page)) targets.set(table.page, []);
     targets.get(table.page).push({ id, key: table.id, name: table.name, uuid: pack.getUuid(id) });

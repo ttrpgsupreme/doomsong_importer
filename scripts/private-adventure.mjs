@@ -1,5 +1,5 @@
-export const LOCAL_ADVENTURE = "local-adventure";
-const adventureKey = () => `${game.world.id}:${game.user.id}`;
+export const localPDFPath = book => `local-${book}`;
+const privateKey = book => `${game.world.id}:${game.user.id}${book === "adventure" ? "" : `:${book}`}`;
 
 async function privatePDF(mode, key, operation) {
   const database = await new Promise((resolve, reject) => {
@@ -20,30 +20,31 @@ async function privatePDF(mode, key, operation) {
   }
 }
 
-let cached;
+const cached = new Map();
 
-export async function hasPrivateAdventure() {
+export async function hasPrivateBook(book) {
   if (!game.user.isGM) return false;
-  const key = adventureKey();
-  return cached?.key === key || (await privatePDF("readonly", key, (store, id) => store.getKey(id))) === key;
+  const key = privateKey(book);
+  return cached.has(key) || (await privatePDF("readonly", key, (store, id) => store.getKey(id))) === key;
 }
 
-export async function savePrivateAdventure(file) {
-  if (!game.user.isGM) throw new Error("Only the GM can load the adventure PDF.");
-  const key = adventureKey();
+export async function savePrivateBook(book, file) {
+  if (!game.user.isGM) throw new Error("Only a GM can load this PDF.");
+  const key = privateKey(book);
   await privatePDF("readwrite", key, (store, id) => store.put(file, id));
-  if (cached?.url) URL.revokeObjectURL(cached.url);
-  cached = { key, file };
+  const previous = cached.get(key);
+  if (previous?.url) URL.revokeObjectURL(previous.url);
+  cached.set(key, { file });
 }
 
-export async function privateAdventureURL() {
-  if (!game.user.isGM) throw new Error("The adventure PDF is available to the GM.");
-  const key = adventureKey();
-  if (cached?.key !== key) {
+export async function privateBookURL(book) {
+  if (!game.user.isGM) throw new Error("This PDF is available to the GM.");
+  const key = privateKey(book);
+  if (!cached.has(key)) {
     const file = await privatePDF("readonly", key, (store, id) => store.get(id));
-    if (!file) throw new Error("Choose the adventure PDF in this browser before importing or opening the reader.");
-    if (cached?.url) URL.revokeObjectURL(cached.url);
-    cached = { key, file };
+    if (!file) throw new Error("Choose this PDF in the importer on this browser before opening its reader.");
+    cached.set(key, { file });
   }
-  return cached.url ??= URL.createObjectURL(cached.file);
+  const source = cached.get(key);
+  return source.url ??= URL.createObjectURL(source.file);
 }
