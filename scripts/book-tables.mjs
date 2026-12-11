@@ -391,6 +391,7 @@ function resultHTML(row, book, pageLink, targets, pageCount) {
     }
   }
   if (row.source) references.push(resultReference(row.source, pageLink));
+  if (row.link) references.push(`@UUID[${row.link}]{${escapeHTML(row.label ?? "Open entry")}}`);
   return `<p>${text}</p>${references.length ? `<p>${references.join(" · ")}</p>` : ""}`;
 }
 
@@ -447,7 +448,8 @@ export async function createBookTables(pack, tables, moduleId, book, sourceLink,
       results: table.rows.map(row => {
         const name = row.label ?? (row.source || row.text.length < 66 ? row.text : row.text.split(/\.(?: |$)/)[0].slice(0, 65));
         const img = tableCatalogIcon(table.name, row.range);
-        return { type: "text", weight: 1, range: row.range, name,
+        return { type: row.documentUuid ? "document" : "text", weight: 1, range: row.range, name,
+          ...(row.documentUuid ? { documentUuid: row.documentUuid } : {}),
           ...(img ? { img } : {}),
           description: resultHTML(row, book, sourceLink, targets, pageCount) };
       })

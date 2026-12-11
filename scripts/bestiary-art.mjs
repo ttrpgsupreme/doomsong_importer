@@ -49,12 +49,12 @@ export const bestiaryCrops = {
   "ylfe-trickster": [280, 97, 3, 150, 91]
 };
 
-function drawPortrait(context, crop, size) {
+export function drawPortrait(context, crop, size) {
   clearOutsidePaper(crop);
   context.drawImage(crop, (size - crop.width) / 2, (size - crop.height) / 2);
 }
 
-function drawToken(context, crop, size) {
+export function drawToken(context, crop, size) {
   const center = size / 2;
   const parchment = context.createRadialGradient(center, center, 26, center, center, center);
   parchment.addColorStop(0, "#f1e5c8");

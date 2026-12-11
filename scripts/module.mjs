@@ -625,7 +625,7 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
     })}
     ${sourceFields("annual", {
       title: annualTitle, saved: "PDF source saved",
-      hint: "Optional. Adds GM journal packs by topic, plus an Annual Roll Tables pack.",
+      hint: "Optional. Adds Annual NPCs, equipment, abilities, roll tables, and GM journals.",
       action: '<button type="button" data-action="annual" disabled>Import Patreon Annual</button>'
     })}
     <div class="doomsong-import-source">
@@ -720,15 +720,17 @@ class ImporterDialog extends foundry.applications.api.DialogV2 {
       const progress = message => { status.textContent = message; };
       const sourceLink = (key, page, label) => key === "annual"
         ? readerLink(source("annual"), page, `Page ${page + 1}`) : bookReference(key, page, label);
-      const result = await withPDF({ url: pdfURL(await bookPath("annual")).href }, async (pdf, pdfjs) => {
+      const result = await withPDF({
+        url: pdfURL(await bookPath("annual")).href, isOffscreenCanvasSupported: false, isImageDecoderSupported: false
+      }, async (pdf, pdfjs) => {
         await readAnnualContents(pdf);
         const folder = await compendiumFolder("Patreon Annual Vol. 1", { sorting: "m", color: "#3a0f0c" });
         return importAnnual(pdf, { folder, moduleId: MODULE, directory: `${storage()}/annual-vol1`,
           archiveFolder: () => compendiumFolder("Patreon Annual Vol. 1 Archive", { color: "#3a0f0c" }),
-          extract, progress, sourceLink, ops: pdfjs.OPS });
+          extract, progress, sourceLink, pdfjs });
       });
       clearSelection(annual);
-      const summary = `Patreon Annual Vol. 1 · ${result.added} journals, ${result.tables} roll tables added.`;
+      const summary = `Patreon Annual Vol. 1 · ${result.actors} NPCs, ${result.items} equipment items, ${result.abilities} abilities, ${result.tables} roll tables, ${result.added} journals added.`;
       status.textContent = [summary, ...(result.migrated ? [`${result.migrated} journals copied to the new packs.`] : []),
         ...(result.restored ? [`${result.restored} journal pages restored.`] : []),
         ...(result.restoredArt ? [`${result.restoredArt} illustrations restored.`] : []),

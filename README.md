@@ -54,9 +54,11 @@ Select the calendar PDF in the **Calendar of Painyme** row and click **Load Cale
 
 In **Doomsong Import**, choose the *Doomsong Patreon Annual Vol. 1* PDF or browse for a copy already in Foundry storage, then click **Import Patreon Annual**. This works independently of the core and campaign imports.
 
-Open **Compendium Packs → Patreon Annual Vol. 1** for five GM journal packs grouped by topic: **Adventures**, **Bestiary**, **Character Options**, **Heresy & Hexes**, and **Equipment & Relics**. The sixth pack, **Roll Tables**, contains the linked Training and Discovery, Wycces’ Familiars, Spades, and Boots tables. Each pack has a banner made from the Annual. The journals include selected artwork, keyed adventure maps, and links to the exact printed pages in the floating reader.
+Open **Compendium Packs → Patreon Annual Vol. 1** for native **Bestiary**, **Equipment & Relics**, **Abilities**, and **Roll Tables** packs. The Bestiary has the Annual’s NPCs, including the adventure cast, with printed moves and traits. Equipment includes relics, regional gear, hexed meals, ossens, and the Spades and Boots results. Both equipment tables draw without replacement and link to their inventory items. Training and Discovery results link to the matching player abilities.
 
-If you imported an earlier version, rerun **Import Patreon Annual** to copy your journals and edits into the topic packs. The original **Journals** pack moves to **Patreon Annual Vol. 1 Archive** so links to its entries continue to work.
+The **Adventures**, **Creature Templates**, **Character Options**, and **Heresy & Familiars** journals hold adventure maps, character-creation choices, and rules that need context. They link to the native documents and the printed PDF pages. Jorgen and Jollie Mab also use their base creature moves and abilities from the imported core Bestiary when available. The Annual’s specific moves and rulings are available from the Annual alone.
+
+Rerun **Import Patreon Annual** to upgrade an earlier import. The importer preserves the old journal packs and their links in **Patreon Annual Vol. 1 Archive**. Edits on journal pages that remain in the active guides carry forward. The original tables retain their IDs and draw history.
 
 The importer checks the printed contents and known chapter pages because this volume has no PDF bookmarks. A local PDF stays in the GM’s browser storage. Use the same browser or select a PDF already in Foundry storage to open the journal’s source links. Rerun the import to restore missing journal pages, tables, or skipped artwork while keeping existing journal edits.
 

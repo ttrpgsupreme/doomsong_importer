@@ -41,9 +41,9 @@ async function smallImages(page, { OPS, Util }) {
   return result;
 }
 
-export async function openAdventureActionReader(pdf, pdfjs) {
+export async function openAdventureActionReader(pdf, pdfjs, samplePage = 233) {
   if (!pdfjs) return async () => [];
-  const sample = await pdf.getPage(233);
+  const sample = await pdf.getPage(samplePage);
   let references;
   let labelFont;
   try {
